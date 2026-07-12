@@ -1,0 +1,11 @@
+model_id: OpenAssistant/reward-model-deberta-v3-large-v2
+model_family: encoder_reward_model
+tokenizer_id: OpenAssistant/reward-model-deberta-v3-large-v2
+task: sequence_classification_reward_scoring
+pair_format: tokenizer(question, answer)
+primary_export: onnx
+onnx_opset: 17
+reference_backend: transformers
+notes:
+  - Freeze this as the first real model path.
+  - If export or parity becomes unstable, fall back to OpenAssistant/reward-model-electra-large-discriminator.

@@ -1,0 +1,7 @@
+host:
+  cpu: unknown
+  gpu: unknown
+  cuda: unknown
+  os: windows
+benchmark:
+  isolated_gpu: false

@@ -1,0 +1,8 @@
+engine:
+  mode: inline
+  backend: mock_onnx
+  port: 8080
+  enable_zero_copy: true
+hardware:
+  cpu_pinning: false
+  gpu_device: 0

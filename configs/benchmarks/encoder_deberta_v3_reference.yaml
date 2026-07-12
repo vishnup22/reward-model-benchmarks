@@ -1,0 +1,19 @@
+name: encoder_deberta_v3_reference
+engine:
+  backend_name: hf_reference
+  model_name: OpenAssistant/reward-model-deberta-v3-large-v2
+  tokenizer_name: OpenAssistant/reward-model-deberta-v3-large-v2
+  max_batch_size: 8
+  enable_zero_copy: false
+  enable_native_tokenizer: true
+  precision: fp32
+  device: cpu
+  local_files_only: true
+workload:
+  dataset_path: python/benchmark_harness/sample_dataset.csv
+  batch_sizes: [1, 2, 4, 8]
+  prompt_length_buckets: [32, 128, 512]
+  concurrency_levels: [1]
+  num_trials: 1
+  warmup_steps: 0
+output_dir: experiments/raw/encoder_deberta_v3_reference

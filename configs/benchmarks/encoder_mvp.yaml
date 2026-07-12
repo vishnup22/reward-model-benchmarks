@@ -1,0 +1,15 @@
+name: encoder_mvp
+engine:
+  backend_name: mock_onnx
+  max_batch_size: 8
+  enable_zero_copy: true
+  enable_native_tokenizer: true
+  precision: fp32
+workload:
+  dataset_path: python/benchmark_harness/sample_dataset.csv
+  batch_sizes: [1, 2, 4, 8]
+  prompt_length_buckets: [32, 128, 512]
+  concurrency_levels: [1]
+  num_trials: 5
+  warmup_steps: 2
+output_dir: experiments/raw/encoder_mvp

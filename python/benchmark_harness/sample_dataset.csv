@@ -1,0 +1,4 @@
+prompt,response,source
+Explain gradient descent in simple terms.,Gradient descent iteratively updates parameters to reduce a loss function.,synthetic
+Rate this answer for clarity.,The answer is direct but misses two important edge cases.,synthetic
+Evaluate helpfulness of the completion.,The completion follows the instruction and adds a concrete example.,synthetic
