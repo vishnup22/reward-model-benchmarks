@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -13,20 +14,36 @@ struct OnnxBackendConfig {
     bool use_cuda = false;
 };
 
+// Runs real ONNX Runtime inference against an exported reward-model graph
+// with `input_ids`/`attention_mask` inputs and a scalar `logits` output.
 class OnnxRewardBackend final : public RewardBackend {
 public:
     explicit OnnxRewardBackend(OnnxBackendConfig config);
+    ~OnnxRewardBackend() override;
+
+    OnnxRewardBackend(const OnnxRewardBackend&) = delete;
+    OnnxRewardBackend& operator=(const OnnxRewardBackend&) = delete;
 
     std::string Name() const override;
     float Score(const TokenizedInput& input) override;
     const OnnxBackendConfig& Config() const;
 
 private:
+    struct Impl;
     OnnxBackendConfig config_;
+    std::unique_ptr<Impl> impl_;
 };
 
 std::optional<OnnxBackendConfig> LoadOnnxBackendConfig(const std::string& model_path,
                                                        const std::string& model_name,
                                                        bool use_cuda);
+
+// Dependency-free arithmetic stand-in (mean(input_ids) / 100) for smoke
+// tests and quick wiring checks. Never used for benchmark numbers.
+class MockOnnxRewardBackend final : public RewardBackend {
+public:
+    std::string Name() const override;
+    float Score(const TokenizedInput& input) override;
+};
 
 }  // namespace rlhfast

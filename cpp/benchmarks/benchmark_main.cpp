@@ -4,7 +4,7 @@
 
 #include "backends/onnx/onnx_reward_backend.h"
 #include "core/engine.h"
-#include "tokenization/simple_tokenizer.h"
+#include "tokenization/sentencepiece_tokenizer.h"
 
 int main() {
     rlhfast::EngineConfig config;
@@ -12,10 +12,12 @@ int main() {
     config.backend_name = "onnx_runtime";
     config.model_name = "OpenAssistant/reward-model-deberta-v3-large-v2";
     config.onnx_model_path = std::string{"models/artifacts/openassistant_deberta_v3_large_v2/model.onnx"};
+    config.spm_model_path = std::string{"models/artifacts/openassistant_deberta_v3_large_v2/spm.model"};
 
     auto engine = rlhfast::RewardEngine(
         config,
-        std::make_unique<rlhfast::SimpleWhitespaceTokenizer>(),
+        std::make_unique<rlhfast::SentencePieceTokenizer>(
+            rlhfast::SentencePieceTokenizerConfig{config.spm_model_path.value()}),
         std::make_unique<rlhfast::OnnxRewardBackend>(
             rlhfast::OnnxBackendConfig{config.onnx_model_path.value(), config.model_name, false}));
 

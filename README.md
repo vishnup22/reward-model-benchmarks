@@ -14,7 +14,7 @@ This codebase is intentionally staged:
 
 - `hf_reference` is the first real inference path,
 - `onnx_runtime` is supported in Python once `onnxruntime` is installed and an export exists,
-- the C++ ONNX backend now models the real artifact boundary but still needs actual ONNX Runtime linking.
+- the C++ engine now runs real ONNX Runtime inference (`cpp/backends/onnx/onnx_reward_backend.cpp`) over a native SentencePiece tokenizer (`cpp/tokenization/sentencepiece_tokenizer.cpp`) built against the model's real vocabulary (`models/artifacts/.../spm.model`), cross-validated against the Hugging Face reference within numeric tolerance (see `cpp/tools/parity_check_main.cpp`).
 
 ## First real model
 
@@ -48,4 +48,13 @@ cmake -S . -B build
 cmake --build build
 ```
 
-The remaining engineering step is to replace the placeholder C++ ONNX scoring path with real ONNX Runtime session execution.
+This fetches ONNX Runtime and Google's sentencepiece library via CMake `FetchContent` on first configure. On Windows with multiple MinGW toolchains on `PATH` (e.g. Git for Windows' bundled `mingw64`), the build statically links `libstdc++`/`libgcc` (see `CMakeLists.txt`) to avoid loading a mismatched `libstdc++-6.dll` at runtime.
+
+Cross-language parity check (C++ ONNX Runtime output vs. the Hugging Face reference, on identical real-tokenizer inputs):
+
+```powershell
+python models/validation/validate_deberta_v3_parity.py --onnx-model models/artifacts/openassistant_deberta_v3_large_v2/model.onnx --tokens-csv experiments/processed/deberta_v3_tokens.csv
+build/cpp/rlhfast_parity_check.exe models/artifacts/openassistant_deberta_v3_large_v2/model.onnx experiments/processed/deberta_v3_tokens.csv 1e-3
+```
+
+See `experiments/SCOPE.md` for what this benchmark measures. Remaining work: a realistic workload and statistically rigorous methodology, ablations over the C++ engine's optimization flags, a fully reproducible pipeline, and the resulting analysis/writeup.

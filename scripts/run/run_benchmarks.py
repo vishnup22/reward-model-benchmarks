@@ -9,7 +9,7 @@ PYTHON_ROOT = ROOT / "python"
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
-from baseline_wrappers import FastAPIBaseline, TorchCompileBaseline, TritonBaseline
+from baseline_wrappers import FastAPIBaseline, TorchCompileBaseline
 from benchmark_harness.runner import BenchmarkRunner
 from rlhfast.config import BenchmarkConfig
 
@@ -66,9 +66,13 @@ def main() -> None:
 
     print(config.engine.backend_name, runner.run_engine())
     if not args.skip_baselines:
-        print("fastapi", runner.run_system("fastapi", FastAPIBaseline()))
         print("torch_compile", runner.run_system("torch_compile", TorchCompileBaseline()))
-        print("triton", runner.run_system("triton", TritonBaseline()))
+
+        fastapi_baseline = FastAPIBaseline()
+        try:
+            print("fastapi", runner.run_system("fastapi", fastapi_baseline))
+        finally:
+            fastapi_baseline.shutdown()
 
 
 if __name__ == "__main__":

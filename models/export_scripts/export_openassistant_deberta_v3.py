@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -63,12 +64,26 @@ def export_encoder_reward_model(
         dynamo=False,
     )
 
+    # Copy the raw SentencePiece model so non-Python backends (the C++ engine)
+    # can tokenize with the exact vocabulary the ONNX graph was traced against,
+    # instead of needing a Python process at inference time.
+    spm_source = Path(tokenizer.vocab_file)
+    spm_dest = output_dir / "spm.model"
+    shutil.copyfile(spm_source, spm_dest)
+
     metadata = {
         "model_id": model_id,
         "tokenizer_id": model_id,
         "onnx_path": str(output_path),
+        "spm_path": str(spm_dest),
         "opset": opset,
         "local_files_only": local_files_only,
+        "special_tokens": {
+            "cls_id": tokenizer.cls_token_id,
+            "sep_id": tokenizer.sep_token_id,
+            "pad_id": tokenizer.pad_token_id,
+            "unk_id": tokenizer.unk_token_id,
+        },
     }
     (output_dir / "export_metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     return output_path

@@ -33,6 +33,7 @@ struct EngineConfig {
     std::string backend_name = "mock_onnx";
     std::string model_name = "OpenAssistant/reward-model-deberta-v3-large-v2";
     std::optional<std::string> onnx_model_path;
+    std::optional<std::string> spm_model_path;
     std::size_t max_batch_size = 8;
     bool enable_zero_copy = false;
     bool enable_native_tokenizer = true;
