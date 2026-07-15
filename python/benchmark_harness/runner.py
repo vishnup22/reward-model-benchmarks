@@ -36,6 +36,26 @@ class BenchmarkRunner:
         results = self._run_requests(system, requests)
         return self._write_outputs(name, requests, results)
 
+    def run_system_batched(
+        self, name: str, system, batch_size: int, bucket_batches: bool = False
+    ) -> dict[str, float]:
+        # mirrors the C++ engine's --batch-size/--bucket-batches
+        requests = load_requests(self.config.workload.dataset_path)
+        if bucket_batches:
+            requests = sorted(requests, key=lambda request: int(request.metadata.get("token_count", 0)))
+
+        batches = [requests[i : i + batch_size] for i in range(0, len(requests), batch_size)]
+
+        for _ in range(self.config.workload.warmup_steps):
+            system.score_batch(batches[0])
+
+        results: list[RewardResult] = []
+        for _ in range(self.config.workload.num_trials):
+            for batch in batches:
+                results.extend(system.score_batch(batch))
+
+        return self._write_outputs(name, requests, results)
+
     def _run_requests(self, system: ScoringSystem, requests: list[RewardRequest]) -> list[RewardResult]:
         results: list[RewardResult] = []
         for _ in range(self.config.workload.warmup_steps):

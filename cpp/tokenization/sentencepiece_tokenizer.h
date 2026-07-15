@@ -14,10 +14,7 @@ struct SentencePieceTokenizerConfig {
     int32_t sep_id = 2;
 };
 
-// Native C++ tokenizer reproducing DebertaV2Tokenizer's pair encoding
-// ([CLS] prompt [SEP] response [SEP]) over the model's real SentencePiece
-// vocabulary, so the C++ engine scores the same tokens the ONNX graph was
-// traced against.
+// reproduces DebertaV2Tokenizer's pair encoding: [CLS] prompt [SEP] response [SEP]
 class SentencePieceTokenizer final : public Tokenizer {
 public:
     explicit SentencePieceTokenizer(SentencePieceTokenizerConfig config);

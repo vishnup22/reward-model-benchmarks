@@ -20,6 +20,12 @@ function(rlhfast_copy_onnxruntime_dll target)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${RLHFAST_ONNXRUNTIME_SHARED_LIB}" "$<TARGET_FILE_DIR:${target}>"
         )
+        if(RLHFAST_USE_CUDA_ONNXRUNTIME)
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    ${RLHFAST_ONNXRUNTIME_PROVIDER_DLLS} "$<TARGET_FILE_DIR:${target}>"
+            )
+        endif()
     endif()
 endfunction()
 
@@ -30,6 +36,10 @@ rlhfast_copy_onnxruntime_dll(rlhfast_benchmark)
 add_executable(rlhfast_parity_check tools/parity_check_main.cpp)
 target_link_libraries(rlhfast_parity_check PRIVATE rlhfast_core)
 rlhfast_copy_onnxruntime_dll(rlhfast_parity_check)
+
+add_executable(rlhfast_tokenizer_bench tools/tokenizer_bench_main.cpp)
+target_link_libraries(rlhfast_tokenizer_bench PRIVATE rlhfast_core)
+rlhfast_copy_onnxruntime_dll(rlhfast_tokenizer_bench)
 
 if(RLHFAST_BUILD_TESTS)
     enable_testing()

@@ -50,3 +50,29 @@ class TorchCompileBaseline:
             used_zero_copy=False,
             metadata={"system": "torch_compile"},
         )
+
+    def score_batch(self, requests: list[RewardRequest]) -> list[RewardResult]:
+        if not requests:
+            return []
+        inputs = self._tokenizer(
+            [request.prompt for request in requests],
+            [request.response for request in requests],
+            return_tensors="pt",
+            truncation=True,
+            padding=True,
+        )
+        inputs = {key: value.to(self.device) for key, value in inputs.items()}
+        with Timer() as timer, torch.no_grad():
+            logits = self._model(**inputs).logits
+        rewards = logits[:, 0].detach().cpu().tolist()
+        token_counts = inputs["attention_mask"].sum(dim=1).tolist()
+        return [
+            RewardResult(
+                reward=reward,
+                latency_ms=timer.elapsed_ms,
+                token_count=int(token_count),
+                used_zero_copy=False,
+                metadata={"system": "torch_compile", "batch_size": len(requests)},
+            )
+            for reward, token_count in zip(rewards, token_counts)
+        ]

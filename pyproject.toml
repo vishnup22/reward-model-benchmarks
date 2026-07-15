@@ -8,7 +8,26 @@ version = "0.1.0"
 description = "Reward-model inference benchmark and systems scaffold for RLHF"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = [
+    "torch==2.10.0",
+    "transformers==4.57.6",
+    "datasets==4.7.0",
+    "onnxruntime==1.26.0",
+    "fastapi==0.136.0",
+    "uvicorn==0.44.0",
+    "requests==2.32.5",
+]
+
+# GPU extras beyond `torch` itself: torch's CUDA build is a separate wheel
+# (not expressible as a normal extra) -- see docs/cuda_setup.md, install with:
+#   pip install torch==2.10.0+cu126 --index-url https://download.pytorch.org/whl/cu126
+# These two packages ARE normal PyPI installs and are only needed for the
+# GPU path (torch.compile's CUDA/Triton backend and its cuDNN runtime deps).
+[project.optional-dependencies]
+gpu = [
+    "triton-windows==3.7.1.post27",
+    "nvidia-cudnn-cu12==9.24.0.43",
+]
 
 [tool.setuptools]
 package-dir = {"" = "python"}

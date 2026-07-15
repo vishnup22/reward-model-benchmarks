@@ -64,18 +64,20 @@ def export_encoder_reward_model(
         dynamo=False,
     )
 
-    # Copy the raw SentencePiece model so non-Python backends (the C++ engine)
-    # can tokenize with the exact vocabulary the ONNX graph was traced against,
-    # instead of needing a Python process at inference time.
-    spm_source = Path(tokenizer.vocab_file)
-    spm_dest = output_dir / "spm.model"
-    shutil.copyfile(spm_source, spm_dest)
+    # copy the SentencePiece vocab for the C++ engine's native tokenizer.
+    # WordPiece tokenizers (Electra etc.) don't have vocab_file, so those
+    # models stay Python-only for now.
+    spm_dest: Path | None = None
+    if hasattr(tokenizer, "vocab_file") and tokenizer.vocab_file:
+        spm_source = Path(tokenizer.vocab_file)
+        spm_dest = output_dir / "spm.model"
+        shutil.copyfile(spm_source, spm_dest)
 
     metadata = {
         "model_id": model_id,
         "tokenizer_id": model_id,
         "onnx_path": str(output_path),
-        "spm_path": str(spm_dest),
+        "spm_path": str(spm_dest) if spm_dest else None,
         "opset": opset,
         "local_files_only": local_files_only,
         "special_tokens": {

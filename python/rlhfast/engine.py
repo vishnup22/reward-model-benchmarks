@@ -47,6 +47,16 @@ class HuggingFacePairTokenizer:
         )
         return encoded
 
+    def tokenize_batch(self, requests: list[RewardRequest]) -> Mapping[str, object]:
+        # padding=True handles the batch tensor + attention_mask for us
+        return self._tokenizer(
+            [request.prompt for request in requests],
+            [request.response for request in requests],
+            return_tensors="pt",
+            truncation=True,
+            padding=True,
+        )
+
 
 class MockRewardBackend:
     def __init__(self, name: str = "mock_onnx") -> None:
@@ -89,6 +99,12 @@ class HuggingFaceRewardBackend:
             logits = self._model(**inputs).logits
         return float(logits[0].reshape(-1)[0].detach().cpu().item())
 
+    def score_batch(self, features: Mapping[str, object]) -> list[float]:
+        with self._torch.no_grad():
+            inputs = {key: value.to(self._device) for key, value in features.items()}
+            logits = self._model(**inputs).logits
+        return logits[:, 0].detach().cpu().tolist()
+
 
 class OnnxRuntimeRewardBackend:
     def __init__(self, model_path: str, providers: list[str] | None = None) -> None:
@@ -108,6 +124,11 @@ class OnnxRuntimeRewardBackend:
         numpy_inputs = {name: features[name].cpu().numpy() for name in self._input_names if name in features}
         outputs = self._session.run(None, numpy_inputs)
         return float(outputs[0].reshape(-1)[0])
+
+    def score_batch(self, features: Mapping[str, object]) -> list[float]:
+        numpy_inputs = {name: features[name].cpu().numpy() for name in self._input_names if name in features}
+        outputs = self._session.run(None, numpy_inputs)
+        return outputs[0].reshape(outputs[0].shape[0], -1)[:, 0].tolist()
 
 
 @dataclass(slots=True)
@@ -149,4 +170,27 @@ class RewardEngine:
         )
 
     def score_batch(self, requests: list[RewardRequest]) -> list[RewardResult]:
-        return [self.score(request) for request in requests]
+        if not requests:
+            return []
+        with Timer() as timer:
+            features = self.tokenizer.tokenize_batch(requests)
+            rewards = self.backend.score_batch(features)
+        # unpadded length per row, not the batch's padded seq_len
+        token_counts = features["attention_mask"].sum(dim=1).tolist()
+        results = []
+        for reward, token_count in zip(rewards, token_counts):
+            results.append(
+                RewardResult(
+                    reward=reward,
+                    # everyone in the batch waits for the whole batch
+                    latency_ms=timer.elapsed_ms,
+                    token_count=int(token_count),
+                    used_zero_copy=self.config.enable_zero_copy,
+                    metadata={
+                        "backend": self.backend.name,
+                        "model_name": self.config.model_name,
+                        "batch_size": len(requests),
+                    },
+                )
+            )
+        return results

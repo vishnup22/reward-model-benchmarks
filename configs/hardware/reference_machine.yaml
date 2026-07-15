@@ -1,7 +1,13 @@
 host:
-  cpu: unknown
-  gpu: unknown
-  cuda: unknown
-  os: windows
+  cpu: AMD Ryzen 7 5800H with Radeon Graphics
+  gpu: NVIDIA GeForce RTX 3060 Laptop GPU (6144 MiB VRAM)
+  gpu_driver: "592.00"
+  cuda_driver_max: "13.1"
+  cuda_toolkit: "12.6"
+  cudnn: "9.24.0.43"
+  torch_cuda_build: 2.10.0+cu126
+  triton: triton-windows 3.7.1.post27
+  onnxruntime_gpu: onnxruntime-win-x64-gpu-1.26.0
+  os: Microsoft Windows 11 Home 10.0.26200
 benchmark:
   isolated_gpu: false

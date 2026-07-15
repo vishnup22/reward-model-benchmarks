@@ -1,0 +1,169 @@
+# Reproducing RLHFast's benchmark results from a fresh clone
+
+This is the single walkthrough from "empty machine" to every number referenced
+elsewhere in `docs/` and `experiments/`. It's ordered so each step's output feeds the
+next. Skip the GPU-only steps (marked) if you only want the CPU-only results.
+
+Reference machine this was built/measured on: `configs/hardware/reference_machine.yaml`
+(AMD Ryzen 7 5800H, RTX 3060 Laptop 6GB, Windows 11). Different hardware will give
+different absolute numbers but should reproduce the same qualitative findings (C++
+engine beats the Python baselines, naive batching backfires, native tokenization is a
+real but secondary contributor, etc.) -- see `docs/statistical_rigor.md`'s multi-seed
+check for evidence the findings aren't dataset-sample-specific either.
+
+## 1. Toolchain prerequisites
+
+**Always needed:**
+- Python >=3.10 (this repo was built/tested on Python 3.14)
+- CMake >=3.20, Ninja, a C++17 MinGW-w64 GCC (this repo used Strawberry Perl's bundled
+  toolchain; MSYS2 or winlibs work too)
+
+**GPU-only, additionally needed** (see `docs/cuda_setup.md` for the full story of why
+each of these is required and what breaks without it):
+- MSVC Build Tools ("Desktop development with C++" workload) -- needed even for the
+  CUDA path, since Triton's Windows backend shells out to `cl.exe`
+- NVIDIA CUDA Toolkit 12.6 (`winget install --id Nvidia.CUDA --version 12.6`, or your
+  platform's equivalent) -- provides `nvcc`, `cuda.lib`, and the runtime DLLs
+  `onnxruntime`'s CUDA EP and Triton both need
+
+## 2. Python environment
+
+```bash
+pip install -e .            # CPU-only
+pip install -e ".[gpu]"     # adds triton-windows + nvidia-cudnn-cu12
+# GPU only, separately (not a normal extra -- different wheel index):
+pip install torch==2.10.0+cu126 --index-url https://download.pytorch.org/whl/cu126
+```
+
+Verify: `python -c "import torch; print(torch.__version__, torch.cuda.is_available())"`.
+
+## 3. Export the ONNX model
+
+```bash
+python models/export_scripts/export_openassistant_deberta_v3.py \
+    --output-dir models/artifacts/openassistant_deberta_v3_large_v2
+```
+
+Produces `model.onnx` (dynamic batch axis already declared -- see the export script),
+`spm.model` (for the native C++ tokenizer), and `export_metadata.json` (special token
+ids, model/opset provenance).
+
+## 4. Build the C++ engine
+
+CPU-only:
+```bash
+cmake -S . -B build -G Ninja
+cmake --build build
+```
+
+GPU-enabled (separate build directory -- `build/` stays CPU-only so the base build
+never needs CUDA installed):
+```bash
+cmake -S . -B build-cuda -G Ninja -DRLHFAST_USE_CUDA_ONNXRUNTIME=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build-cuda
+```
+
+Both fetch ONNX Runtime and sentencepiece via `FetchContent` on first configure (the
+GPU variant fetches a ~300MB GPU-capable ORT package instead of the ~75MB CPU one).
+
+GPU runtime note: `onnxruntime`'s CUDA EP and the CUDA Toolkit/cuDNN DLLs must be on
+PATH when *running* a `--device cuda` binary (they're not needed to build, only to
+run):
+```powershell
+$env:CUDA_PATH = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6"
+$env:PATH = "$env:CUDA_PATH\bin;<python site-packages>\nvidia\cudnn\bin;<python site-packages>\nvidia\cublas\bin;$env:PATH"
+```
+
+## 5. Verify correctness before trusting any speed number
+
+```bash
+python models/validation/validate_deberta_v3_parity.py \
+    --onnx-model models/artifacts/openassistant_deberta_v3_large_v2/model.onnx \
+    --tokens-csv experiments/processed/deberta_v3_tokens.csv
+
+build/cpp/rlhfast_parity_check.exe \
+    models/artifacts/openassistant_deberta_v3_large_v2/model.onnx \
+    experiments/processed/deberta_v3_tokens.csv 1e-3 --device cpu
+
+# GPU (looser tolerance -- fp32 CUDA kernels round differently, not a bug):
+build-cuda/cpp/rlhfast_parity_check.exe \
+    models/artifacts/openassistant_deberta_v3_large_v2/model.onnx \
+    experiments/processed/deberta_v3_tokens.csv 0.01 --device cuda
+```
+
+Expect max abs error ~5.7e-6 (CPU) and ~0.004 (GPU) vs. the HF reference. Anything much
+larger means something regressed -- don't proceed to benchmarking.
+
+## 6. Generate the benchmark dataset
+
+```bash
+python scripts/build/build_sample_dataset.py
+```
+
+Pulls 60 real rows from `Anthropic/hh-rlhf` (`helpful-base` subset), bucketed by
+natural token length (~32/128/512), into `python/benchmark_harness/sample_dataset.csv`.
+See `docs/statistical_rigor.md` for how to regenerate with a different `--seed` to
+spot-check the findings against a different sample.
+
+## 7. Run the main benchmark suite
+
+```bash
+# CPU: C++ engine + hf_reference/torch_compile/fastapi baselines
+build/cpp/rlhfast_benchmark.exe --device cpu
+python scripts/run/run_benchmarks.py --config configs/benchmarks/encoder_deberta_v3_reference.yaml --baseline-device cpu
+
+# GPU (needs CUDA_PATH/PATH set as in step 4, and a build-cuda/ build)
+build-cuda/cpp/rlhfast_benchmark.exe --device cuda --output-dir experiments/raw/encoder_deberta_v3_reference_gpu
+python scripts/run/run_benchmarks.py --config configs/benchmarks/encoder_deberta_v3_reference_gpu.yaml --baseline-device cuda
+```
+
+Outputs land in `experiments/raw/encoder_deberta_v3_reference{,_gpu}/` as
+`<system>_metrics.json` / `<system>_raw.csv` / `<system>_config.json` triples, one set
+per system, in a consistent shape across both languages.
+
+## 8. Batching experiment (optional, docs/batching_experiment.md)
+
+```bash
+for bs in 1 2 4 8; do
+  build-cuda/cpp/rlhfast_benchmark.exe --device cuda --output-dir experiments/raw/batching_gpu --name rlhfast_cpp_engine_cuda --num-trials 2 --warmup-steps 1 --batch-size $bs
+  [ $bs -gt 1 ] && build-cuda/cpp/rlhfast_benchmark.exe --device cuda --output-dir experiments/raw/batching_gpu --name rlhfast_cpp_engine_cuda --num-trials 2 --warmup-steps 1 --batch-size $bs --bucket-batches
+done
+```
+Swap `--device cpu` for the CPU sweep. See `docs/batching_experiment.md` for the full
+naive-vs-bucketed CPU-vs-GPU throughput table this produces.
+
+## 9. Ablations (optional, docs/ablations_experiment.md)
+
+```bash
+build-cuda/cpp/rlhfast_benchmark.exe --device cpu --num-trials 1 --warmup-steps 0                  # baseline
+build-cuda/cpp/rlhfast_benchmark.exe --device cpu --num-trials 1 --warmup-steps 0 --zero-copy
+build-cuda/cpp/rlhfast_benchmark.exe --device cpu --num-trials 1 --warmup-steps 0 --preallocate
+# then rerun baseline 2-3x more as a noise-floor control before trusting any diff
+
+build-cuda/cpp/rlhfast_tokenizer_bench.exe
+python scripts/profile/tokenizer_bench.py
+```
+
+## 10. Statistical rigor: confidence intervals (docs/statistical_rigor.md)
+
+```bash
+python scripts/run/repeated_trials.py --cpp-repeats 5 --python-cpu-repeats 3 --python-gpu-repeats 5
+```
+
+Reruns every system in step 7 as multiple independent process launches and reports
+mean + 95% CI to `experiments/tables/repeated_trials_summary.json`. Needs the same
+CUDA_PATH/PATH environment as step 4/7 for its GPU jobs, plus a captured MSVC
+environment dump for `torch.compile` (see `docs/cuda_setup.md` for how
+`vcvars_env.txt` was captured -- both the CPU and CUDA `torch.compile` backends shell
+out to `cl.exe`).
+
+## What's still open
+
+- `HuggingFaceRewardBackend` and the Python `OnnxRuntimeRewardBackend` don't have a
+  real batched forward pass yet -- only the C++ engine's `OnnxRewardBackend` does
+  (`docs/batching_experiment.md`).
+- Figures/tables in publication-ready form (`experiments/figures/`,
+  `experiments/tables/`) beyond the raw JSON/CSV this pipeline produces.
+- The backup model (`OpenAssistant/reward-model-electra-large-discriminator`,
+  `experiments/SCOPE.md`'s Phase 3 generalization check) hasn't been exported or
+  benchmarked at all yet.

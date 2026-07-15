@@ -19,6 +19,19 @@ struct RewardRequest {
 struct TokenizedInput {
     std::vector<int32_t> input_ids;
     std::vector<int32_t> attention_mask;
+    // int64 copies for the zero-copy backend path (ONNX wants int64 anyway).
+    std::vector<int64_t> input_ids_i64;
+    std::vector<int64_t> attention_mask_i64;
+};
+
+// Flattened batch_size * seq_len, row b at [b*seq_len, (b+1)*seq_len).
+// real_lengths tracks each row's unpadded length for reporting.
+struct BatchedTokenizedInput {
+    std::vector<int64_t> input_ids;
+    std::vector<int64_t> attention_mask;
+    std::vector<std::size_t> real_lengths;
+    std::size_t batch_size = 0;
+    std::size_t seq_len = 0;
 };
 
 struct RewardResult {

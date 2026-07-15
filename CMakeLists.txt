@@ -4,6 +4,7 @@ project(RLHFast VERSION 0.1.0 LANGUAGES CXX)
 
 option(RLHFAST_BUILD_PYTHON "Build Python bindings" OFF)
 option(RLHFAST_BUILD_TESTS "Build C++ tests" OFF)
+option(RLHFAST_USE_CUDA_ONNXRUNTIME "Fetch the CUDA-capable ONNX Runtime package" OFF)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,13 +26,21 @@ endif()
 set(RLHFAST_ONNXRUNTIME_VERSION "1.26.0" CACHE STRING "ONNX Runtime release to fetch")
 
 if(WIN32)
-    set(_rlhfast_ort_platform "win-x64")
+    if(RLHFAST_USE_CUDA_ONNXRUNTIME)
+        set(_rlhfast_ort_platform "win-x64-gpu")
+    else()
+        set(_rlhfast_ort_platform "win-x64")
+    endif()
     set(_rlhfast_ort_archive_ext "zip")
 elseif(APPLE)
     set(_rlhfast_ort_platform "osx-universal2")
     set(_rlhfast_ort_archive_ext "tgz")
 else()
-    set(_rlhfast_ort_platform "linux-x64")
+    if(RLHFAST_USE_CUDA_ONNXRUNTIME)
+        set(_rlhfast_ort_platform "linux-x64-gpu")
+    else()
+        set(_rlhfast_ort_platform "linux-x64")
+    endif()
     set(_rlhfast_ort_archive_ext "tgz")
 endif()
 
@@ -62,6 +71,14 @@ else()
     )
 endif()
 set(RLHFAST_ONNXRUNTIME_SHARED_LIB "${onnxruntime_dist_SOURCE_DIR}/lib/onnxruntime.dll")
+
+# GPU package ships extra provider DLLs that need to sit next to the exe.
+# CUDA/cuDNN themselves still need to be on PATH separately, see docs/cuda_setup.md.
+if(RLHFAST_USE_CUDA_ONNXRUNTIME)
+    file(GLOB RLHFAST_ONNXRUNTIME_PROVIDER_DLLS "${onnxruntime_dist_SOURCE_DIR}/lib/*.dll")
+else()
+    set(RLHFAST_ONNXRUNTIME_PROVIDER_DLLS "")
+endif()
 
 # The native C++ tokenizer must reproduce the model's real vocabulary, so it
 # links Google's sentencepiece library directly against the same spm.model

@@ -1,9 +1,5 @@
-// Cross-language parity check: reads a CSV of real-tokenizer input_ids /
-// attention_mask / reference_reward (produced by
-// models/validation/validate_deberta_v3_parity.py --tokens-csv) and confirms
-// OnnxRewardBackend reproduces the HF reference reward on identical inputs.
-// This validates the C++ ONNX Runtime session wiring independently of
-// whether the C++ engine's own tokenizer matches the model vocabulary.
+// Checks OnnxRewardBackend reproduces the HF reference reward on the same
+// tokenized inputs (CSV from validate_deberta_v3_parity.py --tokens-csv).
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -43,12 +39,22 @@ std::vector<int32_t> ParseIntList(const std::string& field) {
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::cerr << "usage: rlhfast_parity_check <onnx_model_path> <tokens_csv_path> [abs_tolerance]\n";
+        std::cerr << "usage: rlhfast_parity_check <onnx_model_path> <tokens_csv_path> [abs_tolerance] [--device cpu|cuda]\n";
         return 2;
     }
     const std::string model_path = argv[1];
     const std::string csv_path = argv[2];
-    const double tolerance = argc > 3 ? std::stod(argv[3]) : 1e-3;
+    double tolerance = 1e-3;
+    bool use_cuda = false;
+    for (int i = 3; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--device" && i + 1 < argc) {
+            use_cuda = (std::string(argv[i + 1]) == "cuda");
+            ++i;
+        } else {
+            tolerance = std::stod(arg);
+        }
+    }
 
     std::ifstream file(csv_path);
     if (!file) {
@@ -56,7 +62,7 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    rlhfast::OnnxRewardBackend backend(rlhfast::OnnxBackendConfig{model_path});
+    rlhfast::OnnxRewardBackend backend(rlhfast::OnnxBackendConfig{model_path, "OpenAssistant/reward-model-deberta-v3-large-v2", use_cuda});
 
     std::string line;
     std::getline(file, line);  // header

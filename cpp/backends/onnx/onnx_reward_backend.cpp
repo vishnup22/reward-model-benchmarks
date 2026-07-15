@@ -1,5 +1,6 @@
 #include "backends/onnx/onnx_reward_backend.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <numeric>
@@ -27,12 +28,14 @@ struct OnnxRewardBackend::Impl {
     std::string attention_mask_name;
     std::string output_name;
 
+    // reused across calls when enable_preallocation is on, grown but never shrunk
+    std::vector<int64_t> scratch_input_ids;
+    std::vector<int64_t> scratch_attention_mask;
+
     explicit Impl(const OnnxBackendConfig& config) {
         Ort::SessionOptions session_options;
         session_options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
         if (config.use_cuda) {
-            // The FetchContent-downloaded ONNX Runtime distribution is the CPU-only
-            // package; this throws at session creation if no CUDA EP is linked in.
             OrtCUDAProviderOptions cuda_options{};
             session_options.AppendExecutionProvider_CUDA(cuda_options);
         }
@@ -79,20 +82,59 @@ float OnnxRewardBackend::Score(const TokenizedInput& input) {
         return 0.0F;
     }
 
-    std::vector<int64_t> input_ids(input.input_ids.begin(), input.input_ids.end());
-    std::vector<int64_t> attention_mask;
-    if (input.attention_mask.size() == input.input_ids.size()) {
-        attention_mask.assign(input.attention_mask.begin(), input.attention_mask.end());
+    const std::array<int64_t, 2> shape{1, static_cast<int64_t>(input.input_ids.size())};
+    const int64_t* input_ids_ptr = nullptr;
+    const int64_t* attention_mask_ptr = nullptr;
+
+    // zero_copy: use the tokenizer's int64 buffers directly, no copy.
+    // preallocation: copy into a reused scratch buffer.
+    // default: fresh vector every call. See docs/ablations_experiment.md.
+    std::vector<int64_t> local_input_ids;
+    std::vector<int64_t> local_attention_mask;
+
+    if (config_.enable_zero_copy) {
+        input_ids_ptr = input.input_ids_i64.data();
+        attention_mask_ptr = input.attention_mask_i64.size() == input.input_ids_i64.size()
+                                 ? input.attention_mask_i64.data()
+                                 : nullptr;
+        if (attention_mask_ptr == nullptr) {
+            // shouldn't happen with our tokenizers, but fall back to all-ones
+            local_attention_mask.assign(input.input_ids_i64.size(), 1);
+            attention_mask_ptr = local_attention_mask.data();
+        }
+    } else if (config_.enable_preallocation) {
+        auto& scratch_ids = impl_->scratch_input_ids;
+        auto& scratch_mask = impl_->scratch_attention_mask;
+        if (scratch_ids.size() < input.input_ids.size()) {
+            scratch_ids.resize(input.input_ids.size());
+        }
+        if (scratch_mask.size() < input.input_ids.size()) {
+            scratch_mask.resize(input.input_ids.size());
+        }
+        std::copy(input.input_ids.begin(), input.input_ids.end(), scratch_ids.begin());
+        if (input.attention_mask.size() == input.input_ids.size()) {
+            std::copy(input.attention_mask.begin(), input.attention_mask.end(), scratch_mask.begin());
+        } else {
+            std::fill_n(scratch_mask.begin(), input.input_ids.size(), 1);
+        }
+        input_ids_ptr = scratch_ids.data();
+        attention_mask_ptr = scratch_mask.data();
     } else {
-        attention_mask.assign(input.input_ids.size(), 1);
+        local_input_ids.assign(input.input_ids.begin(), input.input_ids.end());
+        if (input.attention_mask.size() == input.input_ids.size()) {
+            local_attention_mask.assign(input.attention_mask.begin(), input.attention_mask.end());
+        } else {
+            local_attention_mask.assign(input.input_ids.size(), 1);
+        }
+        input_ids_ptr = local_input_ids.data();
+        attention_mask_ptr = local_attention_mask.data();
     }
 
-    const std::array<int64_t, 2> shape{1, static_cast<int64_t>(input.input_ids.size())};
-
     Ort::Value input_ids_tensor = Ort::Value::CreateTensor<int64_t>(
-        impl_->memory_info, input_ids.data(), input_ids.size(), shape.data(), shape.size());
+        impl_->memory_info, const_cast<int64_t*>(input_ids_ptr), input.input_ids.size(), shape.data(), shape.size());
     Ort::Value attention_mask_tensor = Ort::Value::CreateTensor<int64_t>(
-        impl_->memory_info, attention_mask.data(), attention_mask.size(), shape.data(), shape.size());
+        impl_->memory_info, const_cast<int64_t*>(attention_mask_ptr), input.input_ids.size(), shape.data(),
+        shape.size());
 
     const std::array<const char*, 2> input_names{impl_->input_ids_name.c_str(),
                                                   impl_->attention_mask_name.c_str()};
@@ -103,6 +145,40 @@ float OnnxRewardBackend::Score(const TokenizedInput& input) {
                                        output_names.data(), output_names.size());
 
     return outputs.front().GetTensorData<float>()[0];
+}
+
+std::vector<float> OnnxRewardBackend::ScoreBatch(const BatchedTokenizedInput& batch) {
+    if (batch.batch_size == 0) {
+        return {};
+    }
+
+    // padded slots have attention_mask=0 so they don't affect the result
+    const std::array<int64_t, 2> shape{static_cast<int64_t>(batch.batch_size), static_cast<int64_t>(batch.seq_len)};
+
+    Ort::Value input_ids_tensor = Ort::Value::CreateTensor<int64_t>(
+        impl_->memory_info, const_cast<int64_t*>(batch.input_ids.data()), batch.input_ids.size(), shape.data(),
+        shape.size());
+    Ort::Value attention_mask_tensor = Ort::Value::CreateTensor<int64_t>(
+        impl_->memory_info, const_cast<int64_t*>(batch.attention_mask.data()), batch.attention_mask.size(),
+        shape.data(), shape.size());
+
+    const std::array<const char*, 2> input_names{impl_->input_ids_name.c_str(),
+                                                  impl_->attention_mask_name.c_str()};
+    const std::array<const char*, 1> output_names{impl_->output_name.c_str()};
+    std::array<Ort::Value, 2> inputs{std::move(input_ids_tensor), std::move(attention_mask_tensor)};
+
+    auto outputs = impl_->session.Run(Ort::RunOptions{nullptr}, input_names.data(), inputs.data(), inputs.size(),
+                                       output_names.data(), output_names.size());
+
+    const float* logits = outputs.front().GetTensorData<float>();
+    const auto output_shape = outputs.front().GetTensorTypeAndShapeInfo().GetShape();
+    const int64_t num_labels = output_shape.size() > 1 ? output_shape[1] : 1;
+
+    std::vector<float> rewards(batch.batch_size);
+    for (std::size_t b = 0; b < batch.batch_size; ++b) {
+        rewards[b] = logits[static_cast<std::size_t>(static_cast<int64_t>(b) * num_labels)];
+    }
+    return rewards;
 }
 
 const OnnxBackendConfig& OnnxRewardBackend::Config() const {

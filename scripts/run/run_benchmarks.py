@@ -58,6 +58,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--skip-baselines", action="store_true")
+    parser.add_argument(
+        "--baseline-device",
+        default="cpu",
+        help="Device the torch.compile/FastAPI baselines run on (e.g. cpu, cuda). "
+        "Independent of the engine config's own device field.",
+    )
     args = parser.parse_args()
 
     payload = load_simple_yaml(args.config)
@@ -66,11 +72,18 @@ def main() -> None:
 
     print(config.engine.backend_name, runner.run_engine())
     if not args.skip_baselines:
-        print("torch_compile", runner.run_system("torch_compile", TorchCompileBaseline()))
+        device_suffix = args.baseline_device
+        print(
+            f"torch_compile_{device_suffix}",
+            runner.run_system(f"torch_compile_{device_suffix}", TorchCompileBaseline(device=args.baseline_device)),
+        )
 
-        fastapi_baseline = FastAPIBaseline()
+        fastapi_baseline = FastAPIBaseline(device=args.baseline_device)
         try:
-            print("fastapi", runner.run_system("fastapi", fastapi_baseline))
+            print(
+                f"fastapi_{device_suffix}",
+                runner.run_system(f"fastapi_{device_suffix}", fastapi_baseline),
+            )
         finally:
             fastapi_baseline.shutdown()
 

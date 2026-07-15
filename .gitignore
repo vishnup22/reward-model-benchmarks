@@ -1,10 +1,12 @@
 build/
+build-cuda/
 dist/
 .pytest_cache/
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
+*.egg-info/
 .venv/
 venv/
 experiments/logs/

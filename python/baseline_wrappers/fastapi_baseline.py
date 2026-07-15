@@ -41,6 +41,7 @@ class FastAPIBaseline:
     host: str = "127.0.0.1"
     port: int = 8731
     local_files_only: bool = True
+    device: str = "cpu"
 
     def __post_init__(self) -> None:
         engine = RewardEngine.create_default(
@@ -49,6 +50,7 @@ class FastAPIBaseline:
                 model_name=self.model_name,
                 tokenizer_name=self.model_name,
                 local_files_only=self.local_files_only,
+                device=self.device,
             )
         )
         app = _build_app(engine)

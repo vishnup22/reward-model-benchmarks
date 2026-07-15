@@ -48,6 +48,8 @@ TokenizedInput SentencePieceTokenizer::Tokenize(const RewardRequest& request) co
     input.input_ids.push_back(config_.sep_id);
 
     input.attention_mask.assign(input.input_ids.size(), 1);
+    input.input_ids_i64.assign(input.input_ids.begin(), input.input_ids.end());
+    input.attention_mask_i64.assign(input.attention_mask.begin(), input.attention_mask.end());
     return input;
 }
 

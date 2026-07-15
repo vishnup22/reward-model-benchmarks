@@ -12,10 +12,11 @@ struct OnnxBackendConfig {
     std::string model_path;
     std::string model_name = "OpenAssistant/reward-model-deberta-v3-large-v2";
     bool use_cuda = false;
+    // ablation flags, see docs/ablations_experiment.md
+    bool enable_zero_copy = false;
+    bool enable_preallocation = false;
 };
 
-// Runs real ONNX Runtime inference against an exported reward-model graph
-// with `input_ids`/`attention_mask` inputs and a scalar `logits` output.
 class OnnxRewardBackend final : public RewardBackend {
 public:
     explicit OnnxRewardBackend(OnnxBackendConfig config);
@@ -26,6 +27,7 @@ public:
 
     std::string Name() const override;
     float Score(const TokenizedInput& input) override;
+    std::vector<float> ScoreBatch(const BatchedTokenizedInput& batch) override;
     const OnnxBackendConfig& Config() const;
 
 private:

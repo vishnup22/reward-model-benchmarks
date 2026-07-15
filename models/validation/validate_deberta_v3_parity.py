@@ -19,7 +19,7 @@ from rlhfast.engine import HuggingFacePairTokenizer, RewardEngine
 MODEL_NAME = "OpenAssistant/reward-model-deberta-v3-large-v2"
 
 
-def emit_tokens_csv(dataset_path: Path, reference_scores: list, output_path: Path) -> None:
+def emit_tokens_csv(dataset_path: Path, reference_scores: list, output_path: Path, model_name: str = MODEL_NAME) -> None:
     """Dump real-tokenizer input_ids/attention_mask alongside the HF reference
     reward for each request, so non-Python backends (e.g. the C++ engine) can
     be scored on identical, real vocabulary inputs -- decoupling "does the
@@ -27,7 +27,7 @@ def emit_tokens_csv(dataset_path: Path, reference_scores: list, output_path: Pat
     tokenizer match the model's vocabulary".
     """
     requests = load_requests(dataset_path)
-    tokenizer = HuggingFacePairTokenizer(MODEL_NAME, local_files_only=True)
+    tokenizer = HuggingFacePairTokenizer(model_name, local_files_only=True)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
@@ -50,13 +50,14 @@ def validate(
     onnx_model_path: Path | None,
     output_path: Path,
     tokens_csv_path: Path | None = None,
+    model_name: str = MODEL_NAME,
 ) -> None:
     requests = load_requests(dataset_path)
     reference_engine = RewardEngine.create_default(
         EngineConfig(
             backend_name="hf_reference",
-            model_name=MODEL_NAME,
-            tokenizer_name=MODEL_NAME,
+            model_name=model_name,
+            tokenizer_name=model_name,
             device="cpu",
         )
     )
@@ -64,6 +65,7 @@ def validate(
 
     payload: dict[str, object] = {
         "dataset": str(dataset_path),
+        "model_name": model_name,
         "reference_backend": "hf_reference",
         "num_examples": len(requests),
         "reference_scores": [result.reward for result in reference_scores],
@@ -73,8 +75,8 @@ def validate(
         onnx_engine = RewardEngine.create_default(
             EngineConfig(
                 backend_name="onnx_runtime",
-                model_name=MODEL_NAME,
-                tokenizer_name=MODEL_NAME,
+                model_name=model_name,
+                tokenizer_name=model_name,
                 onnx_model_path=onnx_model_path,
                 device="cpu",
             )
@@ -92,7 +94,7 @@ def validate(
     output_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     if tokens_csv_path is not None:
-        emit_tokens_csv(dataset_path, reference_scores, tokens_csv_path)
+        emit_tokens_csv(dataset_path, reference_scores, tokens_csv_path, model_name)
 
 
 if __name__ == "__main__":
@@ -101,5 +103,6 @@ if __name__ == "__main__":
     parser.add_argument("--onnx-model", type=Path, default=None)
     parser.add_argument("--output", type=Path, default=Path("experiments/processed/deberta_v3_validation.json"))
     parser.add_argument("--tokens-csv", type=Path, default=None, help="Also dump real tokenized inputs + reference reward for cross-language parity checks (e.g. the C++ engine)")
+    parser.add_argument("--model-name", type=str, default=MODEL_NAME)
     args = parser.parse_args()
-    validate(args.dataset, args.onnx_model, args.output, args.tokens_csv)
+    validate(args.dataset, args.onnx_model, args.output, args.tokens_csv, args.model_name)
