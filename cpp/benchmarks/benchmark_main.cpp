@@ -1,6 +1,8 @@
 // Benchmark driver for the C++ engine. Output format matches
 // scripts/run/run_benchmarks.py so C++ and Python results are comparable.
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -10,6 +12,7 @@
 #include <numeric>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "backends/onnx/onnx_reward_backend.h"
@@ -17,6 +20,7 @@
 #include "benchmarks/stats.h"
 #include "core/engine.h"
 #include "tokenization/sentencepiece_tokenizer.h"
+#include "tokenization/wordpiece_tokenizer.h"
 
 namespace {
 
@@ -55,6 +59,8 @@ int main(int argc, char** argv) {
     bool bucket_batches = false;
     bool zero_copy = false;
     bool preallocate = false;
+    std::string model = "deberta";  // "deberta" (SentencePiece) or "electra" (WordPiece)
+    int concurrency = 1;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -84,10 +90,33 @@ int main(int argc, char** argv) {
             zero_copy = true;
         } else if (arg == "--preallocate") {
             preallocate = true;
+        } else if (arg == "--model") {
+            model = next("--model");
+        } else if (arg == "--concurrency") {
+            concurrency = std::stoi(next("--concurrency"));
         }
+    }
+    if (model != "deberta" && model != "electra") {
+        throw std::runtime_error("--model must be 'deberta' or 'electra'");
+    }
+    if (concurrency < 1) {
+        throw std::runtime_error("--concurrency must be >= 1");
+    }
+    if (concurrency > 1 && (batch_size > 1 || zero_copy || preallocate)) {
+        // concurrency measures throughput under concurrent single-request load on one
+        // shared engine; batching is a separate axis (docs/batching_experiment.md), and
+        // zero_copy/preallocation reuse mutable scratch buffers that aren't safe to
+        // share across threads (see docs/concurrency_experiment.md).
+        throw std::runtime_error("--concurrency > 1 is incompatible with --batch-size > 1, --zero-copy, --preallocate");
     }
     if (name == "rlhfast_cpp_engine_cpu" && use_cuda) {
         name = "rlhfast_cpp_engine_cuda";
+    }
+    if (model == "electra") {
+        name += "_electra";
+    }
+    if (concurrency > 1) {
+        name += "_concurrency" + std::to_string(concurrency);
     }
     if (batch_size < 1) {
         throw std::runtime_error("--batch-size must be >= 1");
@@ -107,19 +136,28 @@ int main(int argc, char** argv) {
     config.enable_zero_copy = zero_copy;
     config.enable_preallocation = preallocate;
     config.backend_name = "onnx_runtime";
-    config.model_name = "OpenAssistant/reward-model-deberta-v3-large-v2";
-    config.onnx_model_path = std::string{"models/artifacts/openassistant_deberta_v3_large_v2/model.onnx"};
-    config.spm_model_path = std::string{"models/artifacts/openassistant_deberta_v3_large_v2/spm.model"};
+    std::unique_ptr<rlhfast::Tokenizer> tokenizer;
+    if (model == "electra") {
+        config.model_name = "OpenAssistant/reward-model-electra-large-discriminator";
+        config.onnx_model_path = std::string{"models/artifacts/openassistant_electra_large_discriminator/model.onnx"};
+        rlhfast::WordPieceTokenizerConfig wp_config;
+        wp_config.vocab_path = "models/artifacts/openassistant_electra_large_discriminator/vocab.txt";
+        wp_config.do_lower_case = true;
+        tokenizer = std::make_unique<rlhfast::WordPieceTokenizer>(wp_config);
+    } else {
+        config.model_name = "OpenAssistant/reward-model-deberta-v3-large-v2";
+        config.onnx_model_path = std::string{"models/artifacts/openassistant_deberta_v3_large_v2/model.onnx"};
+        config.spm_model_path = std::string{"models/artifacts/openassistant_deberta_v3_large_v2/spm.model"};
+        tokenizer = std::make_unique<rlhfast::SentencePieceTokenizer>(
+            rlhfast::SentencePieceTokenizerConfig{config.spm_model_path.value()});
+    }
 
     rlhfast::OnnxBackendConfig onnx_config{config.onnx_model_path.value(), config.model_name, use_cuda};
     onnx_config.enable_zero_copy = zero_copy;
     onnx_config.enable_preallocation = preallocate;
 
-    auto engine = rlhfast::RewardEngine(
-        config,
-        std::make_unique<rlhfast::SentencePieceTokenizer>(
-            rlhfast::SentencePieceTokenizerConfig{config.spm_model_path.value()}),
-        std::make_unique<rlhfast::OnnxRewardBackend>(onnx_config));
+    auto engine = rlhfast::RewardEngine(config, std::move(tokenizer),
+                                         std::make_unique<rlhfast::OnnxRewardBackend>(onnx_config));
 
     auto dataset = LoadDataset(dataset_path);
     if (dataset.empty()) {
@@ -139,23 +177,80 @@ int main(int argc, char** argv) {
         requests.push_back(rlhfast::RewardRequest{row.prompt, row.response, {{"source", row.source}}});
     }
 
-    std::vector<std::vector<rlhfast::RewardRequest>> batches;
-    for (std::size_t i = 0; i < requests.size(); i += static_cast<std::size_t>(batch_size)) {
-        const auto end = std::min(requests.size(), i + static_cast<std::size_t>(batch_size));
-        batches.emplace_back(requests.begin() + static_cast<long>(i), requests.begin() + static_cast<long>(end));
-    }
-
-    for (int i = 0; i < warmup_steps; ++i) {
-        engine.ScoreBatch(batches[0]);
-    }
-
     std::vector<rlhfast::RewardResult> results;
-    results.reserve(static_cast<std::size_t>(num_trials) * requests.size());
-    for (int trial = 0; trial < num_trials; ++trial) {
-        for (const auto& batch : batches) {
-            auto batch_results = engine.ScoreBatch(batch);
-            results.insert(results.end(), std::make_move_iterator(batch_results.begin()),
-                            std::make_move_iterator(batch_results.end()));
+    std::vector<rlhfast::RewardRequest> matched_requests;
+    double throughput_rows_per_sec = -1.0;  // -1 = not measured (sequential/batched path)
+
+    if (concurrency > 1) {
+        // concurrent single-request load on one shared engine instance: N worker
+        // threads each repeatedly call engine.Score() (thread-safe here since
+        // zero_copy/preallocate are forced off above, so no shared mutable scratch
+        // buffers are touched -- see docs/concurrency_experiment.md).
+        for (int i = 0; i < warmup_steps; ++i) {
+            engine.Score(requests[0]);
+        }
+
+        const std::size_t total_requests = static_cast<std::size_t>(num_trials) * requests.size();
+        std::vector<std::vector<rlhfast::RewardResult>> per_thread_results(static_cast<std::size_t>(concurrency));
+        std::vector<std::vector<rlhfast::RewardRequest>> per_thread_requests(static_cast<std::size_t>(concurrency));
+        std::atomic<std::size_t> next_index{0};
+
+        const auto start = std::chrono::steady_clock::now();
+        std::vector<std::thread> workers;
+        workers.reserve(static_cast<std::size_t>(concurrency));
+        for (int t = 0; t < concurrency; ++t) {
+            workers.emplace_back([&, t]() {
+                auto& thread_results = per_thread_results[static_cast<std::size_t>(t)];
+                auto& thread_requests = per_thread_requests[static_cast<std::size_t>(t)];
+                while (true) {
+                    const std::size_t index = next_index.fetch_add(1);
+                    if (index >= total_requests) {
+                        break;
+                    }
+                    const auto& request = requests[index % requests.size()];
+                    thread_results.push_back(engine.Score(request));
+                    thread_requests.push_back(request);
+                }
+            });
+        }
+        for (auto& worker : workers) {
+            worker.join();
+        }
+        const auto wall_seconds =
+            std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::steady_clock::now() - start)
+                .count();
+        throughput_rows_per_sec = wall_seconds > 0.0 ? static_cast<double>(total_requests) / wall_seconds : 0.0;
+
+        results.reserve(total_requests);
+        matched_requests.reserve(total_requests);
+        for (int t = 0; t < concurrency; ++t) {
+            auto& thread_results = per_thread_results[static_cast<std::size_t>(t)];
+            auto& thread_requests = per_thread_requests[static_cast<std::size_t>(t)];
+            results.insert(results.end(), std::make_move_iterator(thread_results.begin()),
+                            std::make_move_iterator(thread_results.end()));
+            matched_requests.insert(matched_requests.end(), std::make_move_iterator(thread_requests.begin()),
+                                     std::make_move_iterator(thread_requests.end()));
+        }
+    } else {
+        std::vector<std::vector<rlhfast::RewardRequest>> batches;
+        for (std::size_t i = 0; i < requests.size(); i += static_cast<std::size_t>(batch_size)) {
+            const auto end = std::min(requests.size(), i + static_cast<std::size_t>(batch_size));
+            batches.emplace_back(requests.begin() + static_cast<long>(i), requests.begin() + static_cast<long>(end));
+        }
+
+        for (int i = 0; i < warmup_steps; ++i) {
+            engine.ScoreBatch(batches[0]);
+        }
+
+        results.reserve(static_cast<std::size_t>(num_trials) * requests.size());
+        matched_requests.reserve(static_cast<std::size_t>(num_trials) * requests.size());
+        for (int trial = 0; trial < num_trials; ++trial) {
+            for (const auto& batch : batches) {
+                auto batch_results = engine.ScoreBatch(batch);
+                results.insert(results.end(), std::make_move_iterator(batch_results.begin()),
+                                std::make_move_iterator(batch_results.end()));
+                matched_requests.insert(matched_requests.end(), batch.begin(), batch.end());
+            }
         }
     }
 
@@ -184,7 +279,9 @@ int main(int argc, char** argv) {
                      << "  \"p50_ms\": " << p50 << ",\n"
                      << "  \"p95_ms\": " << p95 << ",\n"
                      << "  \"p99_ms\": " << p99 << ",\n"
-                     << "  \"avg_ms\": " << avg_ms << "\n"
+                     << "  \"avg_ms\": " << avg_ms << ",\n"
+                     << "  \"concurrency\": " << concurrency << ",\n"
+                     << "  \"throughput_rows_per_sec\": " << throughput_rows_per_sec << "\n"
                      << "}\n";
     }
 
@@ -192,7 +289,7 @@ int main(int argc, char** argv) {
         std::ofstream raw_file(output_dir + "/" + name + "_raw.csv");
         raw_file << "prompt,response,reward,latency_ms,token_count,used_zero_copy,backend,model_name\n";
         for (std::size_t i = 0; i < results.size(); ++i) {
-            const auto& request = requests[i % requests.size()];
+            const auto& request = matched_requests[i];
             const auto& result = results[i];
             const auto backend_it = result.debug.find("backend");
             const std::string backend_name = backend_it != result.debug.end() ? backend_it->second : "unknown";
@@ -217,12 +314,17 @@ int main(int argc, char** argv) {
                     << "  \"bucket_batches\": " << (bucket_batches ? "true" : "false") << ",\n"
                     << "  \"zero_copy\": " << (zero_copy ? "true" : "false") << ",\n"
                     << "  \"preallocate\": " << (preallocate ? "true" : "false") << ",\n"
+                    << "  \"concurrency\": " << concurrency << ",\n"
                     << "  \"onnxruntime_gpu_package\": " << (use_cuda ? "true" : "false") << "\n"
                     << "}\n";
     }
 
-    std::cout << name << " batch_size=" << batch_size << " count=" << results.size()
-              << " avg_tokens=" << avg_tokens << " p50_ms=" << p50 << " p95_ms=" << p95 << " p99_ms=" << p99
-              << " avg_ms=" << avg_ms << '\n';
+    std::cout << name << " batch_size=" << batch_size << " concurrency=" << concurrency
+              << " count=" << results.size() << " avg_tokens=" << avg_tokens << " p50_ms=" << p50
+              << " p95_ms=" << p95 << " p99_ms=" << p99 << " avg_ms=" << avg_ms;
+    if (throughput_rows_per_sec >= 0.0) {
+        std::cout << " throughput_rows_per_sec=" << throughput_rows_per_sec;
+    }
+    std::cout << '\n';
     return 0;
 }

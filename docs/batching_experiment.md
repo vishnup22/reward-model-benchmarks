@@ -103,12 +103,12 @@ languages.
 Correctness validated the same way as the C++ engine: `hf_reference` batch=1 vs
 batch=8 gave max abs diff 7.15e-7 (fp32 batched-matmul noise); `onnx_runtime` (Python)
 batch=1 vs batch=4 gave max abs diff 0.0 (bit-identical). `torch_compile`'s
-`score_batch` uses the identical padding/extraction logic as `hf_reference`'s (same
-tokenizer call, same `logits[:, 0]` extraction, only difference is the
-`torch.compile`-wrapped model) so the correctness risk there is the same already-tested
-code path; it wasn't independently re-validated at batch>1 due to repeated
-recompilation-related timeouts during this session -- flagged here rather than
-silently assumed fine.
+`score_batch` was independently validated too (`models/validation/validate_torch_compile_batching.py`,
+CPU, 8 rows, batch=4 vs batch=1): max abs diff 2.4e-7, mean 1.5e-7 -- the same fp32
+noise floor as the other backends, not a new correctness risk from the
+`torch.compile`-wrapped model. (Needed loading the MSVC dev environment
+(`vcvarsall.bat`) first -- Windows Inductor shells out to `cl.exe` even for the CPU
+backend, see `docs/reproducing.md`.)
 
 Throughput (rows/sec), CPU, all three systems, naive vs bucketed:
 

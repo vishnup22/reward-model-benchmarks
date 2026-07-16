@@ -13,7 +13,7 @@ PYTHON_ROOT = ROOT / "python"
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
-from baseline_wrappers import TorchCompileBaseline
+from baseline_wrappers import FastAPIBaseline, TorchCompileBaseline
 from benchmark_harness.runner import BenchmarkRunner
 from rlhfast.config import BenchmarkConfig, EngineConfig, WorkloadConfig
 from rlhfast.engine import RewardEngine
@@ -21,7 +21,7 @@ from rlhfast.engine import RewardEngine
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--system", choices=["hf_reference", "onnx_runtime", "torch_compile"], required=True)
+    parser.add_argument("--system", choices=["hf_reference", "onnx_runtime", "torch_compile", "fastapi"], required=True)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument("--dataset", type=Path, default=ROOT / "python/benchmark_harness/sample_dataset.csv")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "experiments/raw/batching_python_cpu")
@@ -49,6 +49,8 @@ def main() -> None:
 
     if args.system == "torch_compile":
         system = TorchCompileBaseline(model_name=args.model_name, device=args.device)
+    elif args.system == "fastapi":
+        system = FastAPIBaseline(model_name=args.model_name, device=args.device)
     elif args.system in ("hf_reference", "onnx_runtime"):
         engine_config = EngineConfig(
             backend_name=args.system,

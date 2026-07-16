@@ -35,7 +35,12 @@ Full results with methodology and raw data: **[`findings.md`](findings.md)**.
    preallocation show no effect distinguishable from ordinary process-launch noise —
    confirmed with an explicit noise-floor control, not assumed.
 5. The core finding reproduces on a second model architecture (Electra, WordPiece
-   tokenizer) and is even larger there.
+   tokenizer) and is even larger there. Electra now runs the full native C++ path too
+   (`docs/wordpiece_tokenizer.md`), not just the Python backends.
+6. A single engine instance/session doesn't get faster under concurrent multi-threaded
+   load, on either device or over real HTTP — throughput stays flat as concurrency
+   increases, since one shared session serializes concurrent requests rather than
+   parallelizing them (`docs/concurrency_experiment.md`).
 
 ## Model
 
@@ -95,16 +100,31 @@ what breaks without it.
 
 ## Limitations
 
-- FastAPI has no batching implementation (would need an HTTP request-schema change).
-- `torch.compile`'s batching wasn't independently correctness-checked above batch=1
-  (uses the same padding/extraction code already validated for the HF eager path).
-- The backup model's ONNX export shows a real, unresolved numerical discrepancy
-  against its PyTorch reference (`docs/backup_model_check.md`) — its latency numbers
-  are unaffected, but its reward values should not be trusted precisely yet.
-- The C++ engine's native tokenizer is SentencePiece-only; models with a WordPiece
-  tokenizer (e.g. Electra) run on the Python backends only.
-- Single reference machine; a 60-row dataset (adequate for what's tested here, modest
-  for claims of broader generalization).
+- `torch.compile`'s batch>1 path wasn't independently correctness-checked at first
+  (same code path as the already-validated HF eager batching) — since fixed:
+  `models/validation/validate_torch_compile_batching.py` confirms 2.4e-7 max abs error
+  at batch=4 vs batch=1, the same noise floor as every other batching check.
+- FastAPI now supports batching too (`/score_batch`, validated to 3.6e-7 max abs error
+  vs batch=1) — this was a documented gap, closed rather than left open.
+- The backup model's ONNX export originally showed a real, unresolved numerical
+  discrepancy against its PyTorch reference — root-caused to a missing
+  `token_type_ids` export input (Electra has real segment embeddings, DeBERTa doesn't,
+  so this only affected Electra) and fixed; both models are now parity-validated to the
+  same ~1e-5 noise floor (`docs/backup_model_check.md`).
+- The C++ engine's native tokenizer was SentencePiece-only; a native WordPiece
+  tokenizer was added and validated token-for-token against HF's real tokenizer (60/60
+  dataset rows match exactly, including a real truncation-strategy bug caught and
+  fixed in the process), so Electra now runs the full C++ path too
+  (`docs/wordpiece_tokenizer.md`).
+- Concurrent-load benchmarking was added (`docs/concurrency_experiment.md`): a single
+  shared engine instance doesn't scale throughput under concurrency on CPU, GPU, or
+  over real HTTP.
+- Single reference machine remains a real limitation — this environment has access to
+  exactly one development machine, not a second one to cross-validate cross-hardware
+  generalization claims on. A larger, independently-sampled 150-row dataset confirms
+  the core finding holds at 2.5x the primary sample size
+  (`docs/dataset_scale_robustness.md`), which is the closest substitute available for
+  a true multi-machine check.
 
 ## License
 

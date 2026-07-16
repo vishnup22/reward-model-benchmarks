@@ -124,20 +124,45 @@ engine's native tokenizer doesn't support this architecture yet):
 | torch.compile | 628.8 | 334.1 |
 
 The ONNX-Runtime-vs-eager-mode finding generalizes and is *larger* on the second
-model (~4.7x vs ~1.7x). Open issue found in the process: Electra's ONNX export shows a
-real (not noise-level) 0.003-0.1 absolute reward discrepancy against the PyTorch
-reference, confirmed on identical input tensors and not explained by the usual
-GELU-approximation mismatch. This doesn't affect the latency comparison above, but the
-reward *values* from that export shouldn't be trusted for anything precision-sensitive
-until root-caused.
+model (~4.7x vs ~1.7x). Electra's ONNX export originally showed a real (not
+noise-level) 0.003-0.1 absolute reward discrepancy against the PyTorch reference --
+root-caused (`docs/backup_model_check.md`) to a missing `token_type_ids` input in the
+export wrapper: Electra has real segment embeddings (`type_vocab_size=2`) and every
+response-side token was silently defaulting to segment 0. Fixed by always exporting
+`token_type_ids`; Electra's max abs error is now 2.9e-5, in the same noise-floor range
+as DeBERTa's 1.1e-5. Latency numbers above are unaffected by the fix.
+
+## 8. Closed gaps: batching correctness, WordPiece tokenizer, concurrency, dataset scale
+
+Six gaps flagged after the work above were closed rather than left open:
+
+- **FastAPI batching**: added a real `/score_batch` endpoint (`python/baseline_wrappers/fastapi_baseline.py`),
+  validated to 3.6e-7 max abs error vs. batch=1.
+- **`torch.compile` batch>1 correctness**: independently validated
+  (`models/validation/validate_torch_compile_batching.py`), 2.4e-7 max abs error at
+  batch=4 vs batch=1 -- same noise floor as every other system.
+- **Electra's WordPiece tokenizer, natively in C++**: `cpp/tokenization/wordpiece_tokenizer.{h,cpp}`
+  (`docs/wordpiece_tokenizer.md`). Token-for-token validated against HF's real
+  tokenizer on all 60 dataset rows (60/60 match) -- this caught and fixed a real bug
+  (missing truncation at Electra's `model_max_length=512`, which DeBERTa never
+  triggers since it has no max length set). End-to-end reward parity: 2.89e-5 max abs
+  error, the same noise floor as every other check.
+- **Concurrent-load benchmarking**: `--concurrency N` in `cpp/benchmarks/benchmark_main.cpp`
+  and `scripts/run/run_concurrent_fastapi.py` (`docs/concurrency_experiment.md`).
+  Finding: throughput stays flat as concurrency increases from 2 to 8 on CPU, GPU, and
+  over real HTTP -- a single shared engine instance/session serializes concurrent
+  requests rather than running them in parallel.
+- **Dataset scale**: an independently-sampled 150-row dataset (2.5x the primary 60
+  rows, same real-data sampling method) confirms the core ONNX-Runtime-vs-eager-mode
+  finding holds at a larger N (`docs/dataset_scale_robustness.md`).
 
 ## What's still open
 
-- FastAPI has no batching (would need an HTTP request-schema change, not attempted)
-- `torch.compile`'s batching wasn't independently correctness-checked at batch>1
-  (same code path as the already-validated HF eager batching, so low risk, but not
-  directly tested)
-- Electra's parity gap is unresolved
-- No WordPiece tokenizer in the C++ engine, so Electra can't use it
-- Single reference machine; 60-row dataset (adequate for what's tested here, modest
-  for claims of broader generalization)
+- Single reference machine remains a real limitation for cross-hardware
+  generalization claims -- this environment has access to exactly one development
+  machine, not a second one to validate on (see `docs/dataset_scale_robustness.md` for
+  what was checked instead).
+- Batching/ablation sweeps were not rerun on Electra's new C++ path, nor on the larger
+  150-row dataset -- both remain scoped to the primary DeBERTa/60-row configuration.
+- Multiple independent engine instances under concurrent load (as opposed to one
+  shared instance) weren't tried.

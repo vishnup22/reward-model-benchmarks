@@ -20,6 +20,8 @@ BatchedTokenizedInput Tokenizer::TokenizeBatch(const std::vector<RewardRequest>&
     batch.seq_len = max_len;
     batch.input_ids.assign(batch.batch_size * batch.seq_len, static_cast<int64_t>(PadId()));
     batch.attention_mask.assign(batch.batch_size * batch.seq_len, 0);
+    // padded slots stay segment 0 -- irrelevant since attention_mask=0 masks them out.
+    batch.token_type_ids.assign(batch.batch_size * batch.seq_len, 0);
     batch.real_lengths.resize(batch.batch_size);
 
     for (std::size_t b = 0; b < batch.batch_size; ++b) {
@@ -29,6 +31,8 @@ BatchedTokenizedInput Tokenizer::TokenizeBatch(const std::vector<RewardRequest>&
             batch.input_ids[b * batch.seq_len + s] = row.input_ids[s];
             batch.attention_mask[b * batch.seq_len + s] =
                 s < row.attention_mask.size() ? row.attention_mask[s] : 1;
+            batch.token_type_ids[b * batch.seq_len + s] =
+                s < row.token_type_ids.size() ? row.token_type_ids[s] : 0;
         }
     }
     return batch;
@@ -42,6 +46,9 @@ std::vector<float> RewardBackend::ScoreBatch(const BatchedTokenizedInput& batch)
         row.input_ids.assign(batch.input_ids.begin() + static_cast<long>(b * batch.seq_len),
                               batch.input_ids.begin() + static_cast<long>(b * batch.seq_len + batch.real_lengths[b]));
         row.attention_mask.assign(row.input_ids.size(), 1);
+        row.token_type_ids.assign(
+            batch.token_type_ids.begin() + static_cast<long>(b * batch.seq_len),
+            batch.token_type_ids.begin() + static_cast<long>(b * batch.seq_len + batch.real_lengths[b]));
         rewards.push_back(Score(row));
     }
     return rewards;

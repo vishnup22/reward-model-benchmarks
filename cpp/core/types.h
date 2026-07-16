@@ -19,9 +19,15 @@ struct RewardRequest {
 struct TokenizedInput {
     std::vector<int32_t> input_ids;
     std::vector<int32_t> attention_mask;
+    // 0 for [CLS]+prompt+[SEP], 1 for response+[SEP] -- see SentencePieceTokenizer::Tokenize.
+    // Models with no real segment embeddings (e.g. DeBERTa-v3, type_vocab_size=0) ignore
+    // this; BERT-style models with real segment embeddings (e.g. Electra) need it, since
+    // silently defaulting every token to segment 0 corrupts the response-token embeddings.
+    std::vector<int32_t> token_type_ids;
     // int64 copies for the zero-copy backend path (ONNX wants int64 anyway).
     std::vector<int64_t> input_ids_i64;
     std::vector<int64_t> attention_mask_i64;
+    std::vector<int64_t> token_type_ids_i64;
 };
 
 // Flattened batch_size * seq_len, row b at [b*seq_len, (b+1)*seq_len).
@@ -29,6 +35,7 @@ struct TokenizedInput {
 struct BatchedTokenizedInput {
     std::vector<int64_t> input_ids;
     std::vector<int64_t> attention_mask;
+    std::vector<int64_t> token_type_ids;
     std::vector<std::size_t> real_lengths;
     std::size_t batch_size = 0;
     std::size_t seq_len = 0;

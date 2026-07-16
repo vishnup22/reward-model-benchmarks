@@ -15,3 +15,4 @@ experiments/processed/
 experiments/figures/
 experiments/tables/
 models/artifacts/
+.claude/

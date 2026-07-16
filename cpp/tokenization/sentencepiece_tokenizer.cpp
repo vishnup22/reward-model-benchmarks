@@ -1,5 +1,6 @@
 #include "tokenization/sentencepiece_tokenizer.h"
 
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -42,14 +43,20 @@ TokenizedInput SentencePieceTokenizer::Tokenize(const RewardRequest& request) co
         input.input_ids.push_back(id);
     }
     input.input_ids.push_back(config_.sep_id);
+    // segment A ends at (and includes) the first [SEP]; matches
+    // DebertaV2Tokenizer/BertTokenizer's create_token_type_ids_from_sequences.
+    const std::size_t segment_a_len = input.input_ids.size();
     for (int id : response_ids) {
         input.input_ids.push_back(id);
     }
     input.input_ids.push_back(config_.sep_id);
 
     input.attention_mask.assign(input.input_ids.size(), 1);
+    input.token_type_ids.assign(input.input_ids.size(), 0);
+    std::fill(input.token_type_ids.begin() + static_cast<long>(segment_a_len), input.token_type_ids.end(), 1);
     input.input_ids_i64.assign(input.input_ids.begin(), input.input_ids.end());
     input.attention_mask_i64.assign(input.attention_mask.begin(), input.attention_mask.end());
+    input.token_type_ids_i64.assign(input.token_type_ids.begin(), input.token_type_ids.end());
     return input;
 }
 

@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
             continue;
         }
         const auto fields = SplitOn(line, ',');
-        if (fields.size() != 3) {
+        if (fields.size() != 4) {
             std::cerr << "skipping malformed row: " << line << '\n';
             continue;
         }
@@ -84,7 +84,8 @@ int main(int argc, char** argv) {
         rlhfast::TokenizedInput input;
         input.input_ids = ParseIntList(fields[0]);
         input.attention_mask = ParseIntList(fields[1]);
-        const double reference_reward = std::stod(fields[2]);
+        input.token_type_ids = ParseIntList(fields[2]);
+        const double reference_reward = std::stod(fields[3]);
 
         const double cpp_reward = backend.Score(input);
         const double abs_error = std::abs(cpp_reward - reference_reward);

@@ -2,6 +2,7 @@ add_library(rlhfast_core
     core/engine.cpp
     tokenization/simple_tokenizer.cpp
     tokenization/sentencepiece_tokenizer.cpp
+    tokenization/wordpiece_tokenizer.cpp
     backends/onnx/onnx_reward_backend.cpp
     service/http_server.cpp
 )
@@ -40,6 +41,10 @@ rlhfast_copy_onnxruntime_dll(rlhfast_parity_check)
 add_executable(rlhfast_tokenizer_bench tools/tokenizer_bench_main.cpp)
 target_link_libraries(rlhfast_tokenizer_bench PRIVATE rlhfast_core)
 rlhfast_copy_onnxruntime_dll(rlhfast_tokenizer_bench)
+
+add_executable(rlhfast_wordpiece_check tools/wordpiece_check_main.cpp)
+target_link_libraries(rlhfast_wordpiece_check PRIVATE rlhfast_core)
+rlhfast_copy_onnxruntime_dll(rlhfast_wordpiece_check)
 
 if(RLHFAST_BUILD_TESTS)
     enable_testing()

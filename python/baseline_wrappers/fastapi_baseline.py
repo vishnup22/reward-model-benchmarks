@@ -19,6 +19,10 @@ class _ScoreRequestBody(BaseModel):
     response: str
 
 
+class _ScoreBatchRequestBody(BaseModel):
+    items: list[_ScoreRequestBody]
+
+
 def _build_app(engine: RewardEngine) -> FastAPI:
     app = FastAPI()
 
@@ -26,6 +30,15 @@ def _build_app(engine: RewardEngine) -> FastAPI:
     def score(body: _ScoreRequestBody) -> dict:
         result = engine.score(RewardRequest(prompt=body.prompt, response=body.response))
         return {"reward": result.reward, "token_count": result.token_count}
+
+    @app.post("/score_batch")
+    def score_batch(body: _ScoreBatchRequestBody) -> dict:
+        batch_requests = [RewardRequest(prompt=item.prompt, response=item.response) for item in body.items]
+        results = engine.score_batch(batch_requests)
+        return {
+            "rewards": [result.reward for result in results],
+            "token_counts": [result.token_count for result in results],
+        }
 
     return app
 
@@ -89,6 +102,30 @@ class FastAPIBaseline:
             used_zero_copy=False,
             metadata={"system": "fastapi_hf"},
         )
+
+    def score_batch(self, requests: list[RewardRequest]) -> list[RewardResult]:
+        if not requests:
+            return []
+        with Timer() as timer:
+            http_response = self._session.post(
+                f"http://{self.host}:{self.port}/score_batch",
+                json={"items": [{"prompt": request.prompt, "response": request.response} for request in requests]},
+                timeout=60.0,
+            )
+            http_response.raise_for_status()
+            payload = http_response.json()
+        # everyone in the batch waits for the whole HTTP round-trip, same
+        # convention as the other backends' score_batch (see rlhfast/engine.py).
+        return [
+            RewardResult(
+                reward=reward,
+                latency_ms=timer.elapsed_ms,
+                token_count=token_count,
+                used_zero_copy=False,
+                metadata={"system": "fastapi_hf", "batch_size": len(requests)},
+            )
+            for reward, token_count in zip(payload["rewards"], payload["token_counts"], strict=True)
+        ]
 
     def shutdown(self) -> None:
         self._server.should_exit = True

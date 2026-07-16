@@ -31,15 +31,17 @@ def emit_tokens_csv(dataset_path: Path, reference_scores: list, output_path: Pat
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["input_ids", "attention_mask", "reference_reward"])
+        writer.writerow(["input_ids", "attention_mask", "token_type_ids", "reference_reward"])
         for request, result in zip(requests, reference_scores, strict=True):
             encoded = tokenizer.tokenize(request)
             input_ids = encoded["input_ids"][0].tolist()
             attention_mask = encoded["attention_mask"][0].tolist()
+            token_type_ids = encoded["token_type_ids"][0].tolist() if "token_type_ids" in encoded else [0] * len(input_ids)
             writer.writerow(
                 [
                     ";".join(str(v) for v in input_ids),
                     ";".join(str(v) for v in attention_mask),
+                    ";".join(str(v) for v in token_type_ids),
                     result.reward,
                 ]
             )
