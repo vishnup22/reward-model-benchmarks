@@ -100,6 +100,8 @@ what breaks without it.
 
 ## Limitations
 
+### Closed gaps
+
 - `torch.compile`'s batch>1 path wasn't independently correctness-checked at first
   (same code path as the already-validated HF eager batching) — since fixed:
   `models/validation/validate_torch_compile_batching.py` confirms 2.4e-7 max abs error
@@ -119,12 +121,52 @@ what breaks without it.
 - Concurrent-load benchmarking was added (`docs/concurrency_experiment.md`): a single
   shared engine instance doesn't scale throughput under concurrency on CPU, GPU, or
   over real HTTP.
-- Single reference machine remains a real limitation — this environment has access to
-  exactly one development machine, not a second one to cross-validate cross-hardware
-  generalization claims on. A larger, independently-sampled 150-row dataset confirms
-  the core finding holds at 2.5x the primary sample size
-  (`docs/dataset_scale_robustness.md`), which is the closest substitute available for
-  a true multi-machine check.
+- Batching and ablation sweeps were rerun on Electra's C++ path (same conclusions as
+  DeBERTa in both cases) and batching was rerun at 150 rows (2.5x the primary sample,
+  results match within noise) — see the "Rerun on Electra's C++ path" and "Rerun at
+  2.5x scale" sections of `docs/batching_experiment.md`/`docs/ablations_experiment.md`.
+- Multiple independent engine instances under concurrent load were tried (a new
+  `--multi-instance` flag) — the finding reverses the earlier speculation that this
+  would be "the more realistic path to throughput scaling": it's worse, not better. 8
+  independent GPU sessions exceed this machine's 6GB VRAM and crash outright; at lower
+  concurrency it doesn't crash but is 15-27x slower than one shared session. On CPU,
+  no crash, but throughput degrades to 30-60% of shared as concurrency grows
+  (N independent thread pools oversubscribing the same cores). See the "Rerun on
+  Electra, and with multiple independent engine instances" section of
+  `docs/concurrency_experiment.md`.
+
+### Still open
+
+- **Single reference machine.** This environment has access to exactly one
+  development machine, not a second physical or cloud machine to cross-validate
+  cross-hardware generalization claims on. Whether the CPU-vs-GPU story, the
+  ONNX-Runtime-vs-eager-mode finding, etc. hold on server-class hardware, a different
+  CPU microarchitecture, or a different OS is untested and should be stated as a
+  limitation in the paper, not implied to have been checked. A larger,
+  independently-sampled 150-row dataset confirms the core finding holds at 2.5x the
+  primary sample size (`docs/dataset_scale_robustness.md`), which is the closest
+  substitute available for a true multi-machine check.
+- **Multiple engine instances across processes** (rather than threads within one
+  process) weren't tried — wouldn't change the GPU-VRAM or CPU-core-contention
+  findings above (those are hardware limits), but process-level isolation is still
+  untested.
+- **Concurrency numbers (shared and multi-instance) are single-run**, unlike the
+  primary latency comparison's 3-5 independent launches with confidence intervals
+  (`docs/statistical_rigor.md`) — treat them as directional, not CI-backed.
+
+### Out of scope
+
+- Training-time RLHF loop integration beyond the existing
+  `python/integrations/openrlhf` adapter — this project benchmarks inference, not
+  end-to-end training throughput.
+- Multi-GPU / distributed serving.
+- Model architectures beyond the two OpenAssistant reward models above.
+- **Triton Inference Server.** An earlier scaffold version of this repo had a
+  `TritonBaseline` that computed latency/reward from a hardcoded formula rather than
+  running Triton at all — it has been removed rather than fixed, since a real
+  comparison needs Docker Desktop running plus a multi-GB `tritonserver` image pull,
+  which wasn't available in this environment. If added later, it must run a real
+  Triton server against the exported ONNX model, not a synthetic stand-in.
 
 ## License
 

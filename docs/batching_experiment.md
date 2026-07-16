@@ -135,3 +135,43 @@ Raw data: `experiments/raw/batching_python_cpu/`.
 request schema to accept a list of prompt/response pairs, a real API design change
 rather than the padded-tensor change the other four systems needed, so it's left as a
 separate follow-up rather than folded into this sweep.
+
+## Rerun on Electra's C++ path
+
+`docs/wordpiece_tokenizer.md` unlocked Electra on the C++ engine but didn't rerun the
+batching sweep on it. Same methodology (naive vs bucketed, batch sizes 1/2/4/8, 60
+rows, 2 trials), same `--model electra` flag `rlhfast_benchmark.exe` already had:
+
+Throughput (rows/sec):
+
+| batch size | CPU naive | CPU bucketed | GPU naive | GPU bucketed |
+|---|---|---|---|---|
+| 1 | 3.32 | -- | 53.73 | -- |
+| 2 | 0.92 | 3.74 | 19.18 | 63.96 |
+| 4 | 0.87 | 3.52 | 19.07 | 66.90 |
+| 8 | 0.81 | 3.31 | 18.84 | 73.90 |
+
+Same story as DeBERTa: naive batching backfires on both devices, length-aware
+bucketing only pays off on GPU, and CPU bucketed throughput never clears batch=1.
+Raw data: `experiments/raw/batching_electra_cpu/`, `experiments/raw/batching_electra_gpu/`.
+
+## Rerun at 2.5x scale (150 rows)
+
+`docs/dataset_scale_robustness.md` checked the *main latency comparison* at 150 rows
+but explicitly left batching unrerun there. Same methodology, DeBERTa,
+`python/benchmark_harness/sample_dataset_large.csv`:
+
+Throughput (rows/sec):
+
+| batch size | CPU naive | CPU bucketed | GPU naive | GPU bucketed |
+|---|---|---|---|---|
+| 1 | 3.14 | -- | 37.54 | -- |
+| 2 | 0.59 | 3.24 | 10.35 | 44.61 |
+| 4 | 0.52 | 2.83 | 10.73 | 47.48 |
+| 8 | 0.42 | 2.87 | 10.07 | 56.36 |
+
+Within noise of the primary 60-row numbers at the top of this document (naive: 3.10 /
+0.61 / 0.48 / 0.40 rows/s; bucketed: -- / 2.89 / 2.83 / 2.43 rows/s) -- the batching
+conclusion isn't an artifact of the smaller sample. Correctness re-checked the same
+way: batch=1 vs batch=8 naive, 150 rows, CPU: max abs diff 0.0 (bit-identical).
+Raw data: `experiments/raw/batching_large_cpu/`, `experiments/raw/batching_large_gpu/`.

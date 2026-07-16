@@ -102,6 +102,28 @@ contributor; the dominant source of the C++ engine's speedup is elsewhere (a nat
 ONNX Runtime session in-process vs. HTTP/Python/torch.compile-JIT paths), which these
 ablations don't by themselves fully explain and would need further isolation to pin down.
 
+## Rerun on Electra's C++ path
+
+Same fixed-row methodology (200 trials, 20 warmup, one fixed 120-token row), now that
+`docs/wordpiece_tokenizer.md` gives Electra a native C++ tokenizer path too. Correctness
+check first (batch=1, 60 real rows): zero-copy and preallocate both bit-identical to
+baseline (max abs diff 0.0), same as DeBERTa.
+
+| config | CPU p50 (ms) | GPU p50 (ms) |
+|---|---|---|
+| baseline | 231.1 | 16.5 |
+| zero-copy | 229.7 | 17.4 |
+| preallocate | 228.7 | 17.4 |
+| baseline rerun 1 | 238.6 | 18.0 |
+| baseline rerun 2 | 233.3 | 18.6 |
+
+Same conclusion as DeBERTa: the spread across configs (228.7-238.6ms CPU, 16.5-18.6ms
+GPU) is the same size as the spread across identical-baseline reruns -- no effect
+distinguishable from run-to-run process noise, on either model. This isn't a
+DeBERTa-specific quirk; at this scale of model, a ~1KB copy and 1-2 heap allocations
+don't move the needle regardless of which transformer is doing the forward pass.
+Raw data: `experiments/raw/ablation_electra_cpu/`, `experiments/raw/ablation_electra_gpu/`.
+
 ## Reproducing
 
 ```bash

@@ -61,6 +61,7 @@ int main(int argc, char** argv) {
     bool preallocate = false;
     std::string model = "deberta";  // "deberta" (SentencePiece) or "electra" (WordPiece)
     int concurrency = 1;
+    bool multi_instance = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -94,6 +95,8 @@ int main(int argc, char** argv) {
             model = next("--model");
         } else if (arg == "--concurrency") {
             concurrency = std::stoi(next("--concurrency"));
+        } else if (arg == "--multi-instance") {
+            multi_instance = true;
         }
     }
     if (model != "deberta" && model != "electra") {
@@ -109,6 +112,9 @@ int main(int argc, char** argv) {
         // share across threads (see docs/concurrency_experiment.md).
         throw std::runtime_error("--concurrency > 1 is incompatible with --batch-size > 1, --zero-copy, --preallocate");
     }
+    if (multi_instance && concurrency <= 1) {
+        throw std::runtime_error("--multi-instance requires --concurrency > 1");
+    }
     if (name == "rlhfast_cpp_engine_cpu" && use_cuda) {
         name = "rlhfast_cpp_engine_cuda";
     }
@@ -117,6 +123,7 @@ int main(int argc, char** argv) {
     }
     if (concurrency > 1) {
         name += "_concurrency" + std::to_string(concurrency);
+        name += multi_instance ? "_multiinstance" : "_shared";
     }
     if (batch_size < 1) {
         throw std::runtime_error("--batch-size must be >= 1");
@@ -136,28 +143,37 @@ int main(int argc, char** argv) {
     config.enable_zero_copy = zero_copy;
     config.enable_preallocation = preallocate;
     config.backend_name = "onnx_runtime";
-    std::unique_ptr<rlhfast::Tokenizer> tokenizer;
     if (model == "electra") {
         config.model_name = "OpenAssistant/reward-model-electra-large-discriminator";
         config.onnx_model_path = std::string{"models/artifacts/openassistant_electra_large_discriminator/model.onnx"};
-        rlhfast::WordPieceTokenizerConfig wp_config;
-        wp_config.vocab_path = "models/artifacts/openassistant_electra_large_discriminator/vocab.txt";
-        wp_config.do_lower_case = true;
-        tokenizer = std::make_unique<rlhfast::WordPieceTokenizer>(wp_config);
     } else {
         config.model_name = "OpenAssistant/reward-model-deberta-v3-large-v2";
         config.onnx_model_path = std::string{"models/artifacts/openassistant_deberta_v3_large_v2/model.onnx"};
         config.spm_model_path = std::string{"models/artifacts/openassistant_deberta_v3_large_v2/spm.model"};
-        tokenizer = std::make_unique<rlhfast::SentencePieceTokenizer>(
-            rlhfast::SentencePieceTokenizerConfig{config.spm_model_path.value()});
     }
 
     rlhfast::OnnxBackendConfig onnx_config{config.onnx_model_path.value(), config.model_name, use_cuda};
     onnx_config.enable_zero_copy = zero_copy;
     onnx_config.enable_preallocation = preallocate;
 
-    auto engine = rlhfast::RewardEngine(config, std::move(tokenizer),
-                                         std::make_unique<rlhfast::OnnxRewardBackend>(onnx_config));
+    auto make_tokenizer = [&]() -> std::unique_ptr<rlhfast::Tokenizer> {
+        if (model == "electra") {
+            rlhfast::WordPieceTokenizerConfig wp_config;
+            wp_config.vocab_path = "models/artifacts/openassistant_electra_large_discriminator/vocab.txt";
+            wp_config.do_lower_case = true;
+            return std::make_unique<rlhfast::WordPieceTokenizer>(wp_config);
+        }
+        return std::make_unique<rlhfast::SentencePieceTokenizer>(
+            rlhfast::SentencePieceTokenizerConfig{config.spm_model_path.value()});
+    };
+    // each call builds an independent tokenizer + ONNX Runtime session -- used to give
+    // --multi-instance its own session per worker instead of sharing one.
+    auto make_engine = [&]() {
+        return rlhfast::RewardEngine(config, make_tokenizer(),
+                                      std::make_unique<rlhfast::OnnxRewardBackend>(onnx_config));
+    };
+
+    auto engine = make_engine();
 
     auto dataset = LoadDataset(dataset_path);
     if (dataset.empty()) {
@@ -182,12 +198,26 @@ int main(int argc, char** argv) {
     double throughput_rows_per_sec = -1.0;  // -1 = not measured (sequential/batched path)
 
     if (concurrency > 1) {
-        // concurrent single-request load on one shared engine instance: N worker
-        // threads each repeatedly call engine.Score() (thread-safe here since
-        // zero_copy/preallocate are forced off above, so no shared mutable scratch
-        // buffers are touched -- see docs/concurrency_experiment.md).
-        for (int i = 0; i < warmup_steps; ++i) {
-            engine.Score(requests[0]);
+        // concurrent single-request load: N worker threads each repeatedly call
+        // Score() (thread-safe here since zero_copy/preallocate are forced off above,
+        // so no shared mutable scratch buffers are touched -- see
+        // docs/concurrency_experiment.md). Default: all N threads share one engine/
+        // session. --multi-instance instead gives each thread its own engine/session,
+        // to test whether the shared-instance serialization bottleneck is a property
+        // of sharing one ONNX Runtime session or of the hardware itself.
+        std::vector<std::unique_ptr<rlhfast::RewardEngine>> instance_engines;
+        if (multi_instance) {
+            instance_engines.reserve(static_cast<std::size_t>(concurrency));
+            for (int t = 0; t < concurrency; ++t) {
+                instance_engines.push_back(std::make_unique<rlhfast::RewardEngine>(make_engine()));
+                for (int i = 0; i < warmup_steps; ++i) {
+                    instance_engines.back()->Score(requests[0]);
+                }
+            }
+        } else {
+            for (int i = 0; i < warmup_steps; ++i) {
+                engine.Score(requests[0]);
+            }
         }
 
         const std::size_t total_requests = static_cast<std::size_t>(num_trials) * requests.size();
@@ -200,6 +230,8 @@ int main(int argc, char** argv) {
         workers.reserve(static_cast<std::size_t>(concurrency));
         for (int t = 0; t < concurrency; ++t) {
             workers.emplace_back([&, t]() {
+                rlhfast::RewardEngine& worker_engine =
+                    multi_instance ? *instance_engines[static_cast<std::size_t>(t)] : engine;
                 auto& thread_results = per_thread_results[static_cast<std::size_t>(t)];
                 auto& thread_requests = per_thread_requests[static_cast<std::size_t>(t)];
                 while (true) {
@@ -208,7 +240,7 @@ int main(int argc, char** argv) {
                         break;
                     }
                     const auto& request = requests[index % requests.size()];
-                    thread_results.push_back(engine.Score(request));
+                    thread_results.push_back(worker_engine.Score(request));
                     thread_requests.push_back(request);
                 }
             });
@@ -315,6 +347,7 @@ int main(int argc, char** argv) {
                     << "  \"zero_copy\": " << (zero_copy ? "true" : "false") << ",\n"
                     << "  \"preallocate\": " << (preallocate ? "true" : "false") << ",\n"
                     << "  \"concurrency\": " << concurrency << ",\n"
+                    << "  \"multi_instance\": " << (multi_instance ? "true" : "false") << ",\n"
                     << "  \"onnxruntime_gpu_package\": " << (use_cuda ? "true" : "false") << "\n"
                     << "}\n";
     }

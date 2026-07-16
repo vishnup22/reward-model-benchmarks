@@ -60,9 +60,14 @@ workload/model but never disappears or reverses.
   rows of varying real lengths means up to 150 separate CPU compilations -- impractical
   within this check's time budget. Skipped rather than run partially and reported
   misleadingly.
-- **Ablations and batching were not rerun** on the larger set either; those
-  conclusions (`docs/ablations_experiment.md`, `docs/batching_experiment.md`) are
-  scoped to the primary 60-row set only.
+- **Batching has since been rerun** on the 150-row set (CPU+GPU, naive vs bucketed,
+  batch sizes 1/2/4/8) -- see the "Rerun at 2.5x scale" section in
+  `docs/batching_experiment.md`. Same conclusion within noise of the primary 60-row
+  numbers.
+- **Ablations were not rerun** on the larger set -- the fixed-row methodology in
+  `docs/ablations_experiment.md` isolates noise by repeating one *fixed* row 200
+  times, so it's dataset-size-invariant by construction and reusing more rows from a
+  bigger dataset wouldn't test anything different.
 
 ## Multi-machine testing: still out of scope, and why
 

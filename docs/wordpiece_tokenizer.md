@@ -89,10 +89,10 @@ python models/validation/dump_wordpiece_reference_tokens.py \
 ./build/cpp/rlhfast_benchmark.exe --model electra --output-dir experiments/raw/encoder_electra_cpp
 ```
 
-## What this unlocks (and what's still not rerun)
+## What this unlocks
 
 Electra can now run the full C++ ablation/batching suite that was previously
-DeBERTa-only. That sweep (native-tokenizer ablation, zero-copy/preallocation,
-naive-vs-bucketed batching) hasn't been *rerun* on Electra as part of this change --
-the deliverable here is that the C++ path now works correctly end-to-end, not a second
-full experimental sweep on top of `docs/ablations_experiment.md`/`docs/batching_experiment.md`.
+DeBERTa-only. That sweep (zero-copy/preallocation ablation, naive-vs-bucketed
+batching) has since been rerun on Electra and found the same conclusions as DeBERTa in
+both cases -- see the "Rerun on Electra's C++ path" sections in
+`docs/ablations_experiment.md` and `docs/batching_experiment.md`.

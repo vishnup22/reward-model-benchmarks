@@ -156,13 +156,56 @@ Six gaps flagged after the work above were closed rather than left open:
   rows, same real-data sampling method) confirms the core ONNX-Runtime-vs-eager-mode
   finding holds at a larger N (`docs/dataset_scale_robustness.md`).
 
+## 9. Closed gaps: Electra batching/ablation, 150-row batching, multi-instance concurrency
+
+Three more gaps flagged in the previous round, closed:
+
+- **Batching and ablation, rerun on Electra's C++ path**: same conclusions as DeBERTa
+  in both cases -- naive batching backfires, bucketing only pays off on GPU
+  (`docs/batching_experiment.md`); zero-copy/preallocation show no effect
+  distinguishable from noise (`docs/ablations_experiment.md`).
+- **Batching, rerun at 150 rows**: throughput numbers match the primary 60-row sweep
+  within noise (e.g. CPU naive batch=8: 0.40 rows/s at 60 rows vs. 0.42 at 150; GPU
+  bucketed batch=8: 53.7 rows/s at 60 rows vs. 56.4 at 150) -- not an artifact of the
+  smaller sample (`docs/batching_experiment.md`). Ablation wasn't rerun at 150 rows:
+  its fixed-single-row-200-trials methodology is dataset-size-invariant by
+  construction, so there's nothing new to test by changing the dataset.
+- **Multiple independent engine instances**: a new `--multi-instance` flag gives each
+  concurrent worker its own `RewardEngine`/ONNX Runtime session instead of sharing
+  one. Finding is a genuine surprise relative to the earlier "multiple instances would
+  be the more realistic path to throughput scaling" speculation: **it's worse, not
+  better**. On GPU, 8 independent sessions exceed this machine's 6144 MiB VRAM and
+  crash outright (`BFCArena::AllocateRawInternal` allocation failure); at 2-4
+  instances it doesn't crash but throughput is 15-27x worse than one shared session.
+  On CPU, no crash, but throughput degrades to 30-60% of the shared-instance number as
+  concurrency grows, consistent with N independent intra-op thread pools
+  oversubscribing the same physical cores. Real throughput scaling on this hardware
+  still comes only from length-aware batching, not any flavor of concurrency
+  (`docs/concurrency_experiment.md`).
+
 ## What's still open
 
 - Single reference machine remains a real limitation for cross-hardware
   generalization claims -- this environment has access to exactly one development
   machine, not a second one to validate on (see `docs/dataset_scale_robustness.md` for
   what was checked instead).
-- Batching/ablation sweeps were not rerun on Electra's new C++ path, nor on the larger
-  150-row dataset -- both remain scoped to the primary DeBERTa/60-row configuration.
-- Multiple independent engine instances under concurrent load (as opposed to one
-  shared instance) weren't tried.
+- Multiple engine instances *across processes* (rather than threads within one
+  process) weren't tried -- wouldn't change the GPU-VRAM or CPU-core-contention
+  findings above (those are hardware limits), but process-level isolation is still
+  untested.
+- The multi-instance and shared-instance concurrency numbers are single-run (1
+  trial each), unlike the primary latency comparison's 3-5 independent launches with
+  confidence intervals (`docs/statistical_rigor.md`) -- treat them as directional.
+
+## Out of scope
+
+- Training-time RLHF loop integration beyond the existing `python/integrations/openrlhf`
+  adapter -- this project benchmarks inference, not end-to-end training throughput.
+- Multi-GPU / distributed serving.
+- Model architectures beyond the two OpenAssistant reward models above.
+- **Triton Inference Server.** An earlier scaffold version of this repo had a
+  `TritonBaseline` that computed latency/reward from a hardcoded formula rather than
+  running Triton at all -- it has been removed rather than fixed, since a real
+  comparison needs Docker Desktop running plus a multi-GB `tritonserver` image pull,
+  which wasn't available in this environment. If added later, it must run a real
+  Triton server against the exported ONNX model, not a synthetic stand-in.
