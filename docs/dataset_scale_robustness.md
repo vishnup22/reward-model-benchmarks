@@ -72,7 +72,7 @@ workload/model but never disappears or reverses.
 
 ## Multi-machine testing: still out of scope, and why
 
-`experiments/SCOPE.md` already scopes this study to a single reference machine
+This study is still limited to a single reference machine
 (`configs/hardware/reference_machine.yaml`). That remains true here: this project has
 access to exactly one development machine (the one specced in that file), not a
 second physical or cloud machine to cross-check against. This is a real limitation

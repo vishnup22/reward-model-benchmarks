@@ -1,11 +1,11 @@
 # Concurrent load: does hitting one engine instance from multiple threads help?
 
-`experiments/SCOPE.md` scoped concurrent load as "a Phase 2 extension if the harness
-supports it cleanly" and it was never attempted until now. This is a different axis
-from batching (`docs/batching_experiment.md`): batching changes *what a single
-forward pass computes* (one padded `{batch, seq_len}` tensor); concurrency changes
-*how many independent single-request calls are in flight at once* against one shared
-engine instance, the more realistic model of "N clients hitting one running server."
+Concurrent load was treated as a follow-up extension and it was never attempted until
+now. This is a different axis from batching (`docs/batching_experiment.md`): batching
+changes *what a single forward pass computes* (one padded `{batch, seq_len}` tensor);
+concurrency changes *how many independent single-request calls are in flight at once*
+against one shared engine instance, the more realistic model of "N clients hitting
+one running server."
 
 ## What changed
 

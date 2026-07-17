@@ -1,8 +1,8 @@
 # Backup model generalization check: OpenAssistant/reward-model-electra-large-discriminator
 
-`experiments/SCOPE.md` named this model as a Phase 3 generalization check: do the
-findings hold for a second reward model, not just DeBERTa-v3-large? This covers what
-was checked, what generalizes cleanly, and one real numerical issue that came up.
+This model serves as the repo's second-model generalization check: do the findings
+hold for a second reward model, not just DeBERTa-v3-large? This covers what was
+checked, what generalizes cleanly, and one real numerical issue that came up.
 
 ## Initial scope: Python-only, not the C++ engine
 

@@ -1,11 +1,11 @@
 # Phase 3 ablations: which engineering choices actually explain the speedup?
 
-`experiments/SCOPE.md` names three C++ engine ablation flags, `enable_zero_copy`,
-`enable_native_tokenizer`, `enable_preallocation`, as things to isolate. Before this
-work, none of them gated any actual behavior (a grep confirmed `enable_zero_copy` and
-`enable_native_tokenizer` only set debug/reporting labels, and `enable_preallocation`
-wasn't referenced anywhere outside its own declaration). This document covers making
-them real and what the resulting measurements found.
+This document isolates three C++ engine ablation flags, `enable_zero_copy`,
+`enable_native_tokenizer`, and `enable_preallocation`. Before this work, none of them
+gated any actual behavior (a grep confirmed `enable_zero_copy` and
+`enable_native_tokenizer` only set debug/reporting labels, and
+`enable_preallocation` wasn't referenced anywhere outside its own declaration). This
+document covers making them real and what the resulting measurements found.
 
 ## What changed
 
@@ -79,7 +79,7 @@ buffer-management details, so the paper shouldn't credit them.
 Isolated tokenizer-only timing (no model inference), same 60 real rows, 10 trials
 each:
 
-| tokenizer | p50 (μs) | p95 (μs) | avg (μs) |
+| tokenizer | p50 (Î¼s) | p95 (Î¼s) | avg (Î¼s) |
 |---|---|---|---|
 | native C++ SentencePiece | 64.3 | 303.3 | 112.9 |
 | Python `AutoTokenizer` | 245.8 | 948.5 | 407.9 |

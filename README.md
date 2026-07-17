@@ -57,7 +57,7 @@ scripts/plot/           figure/table generation from collected results
 models/export_scripts/  PyTorch -> ONNX export
 models/validation/      HF-vs-ONNX parity checks
 configs/                benchmark and hardware configs
-experiments/            SCOPE.md, raw/processed results, figures, tables
+experiments/            raw/processed results, figures, tables
 docs/                   one file per experiment: methodology, what was checked, what was found
 findings.md             consolidated results
 ```
