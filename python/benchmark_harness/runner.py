@@ -39,7 +39,7 @@ class BenchmarkRunner:
     def run_system_batched(
         self, name: str, system, batch_size: int, bucket_batches: bool = False
     ) -> dict[str, float]:
-        # mirrors the C++ engine's --batch-size/--bucket-batches
+        # mirrors cpp
         requests = load_requests(self.config.workload.dataset_path)
         if bucket_batches:
             requests = sorted(requests, key=lambda request: int(request.metadata.get("token_count", 0)))

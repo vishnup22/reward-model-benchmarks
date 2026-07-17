@@ -1,7 +1,6 @@
 #pragma once
 
-// Matches python/benchmark_harness/metrics.py's percentile definition so
-// C++ and Python numbers line up.
+// matches python
 
 #include <algorithm>
 #include <cmath>

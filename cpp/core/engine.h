@@ -14,8 +14,7 @@ public:
     virtual TokenizedInput Tokenize(const RewardRequest& request) const = 0;
     virtual int32_t PadId() const { return 0; }
 
-    // Default: tokenize each request via Tokenize() and pad to the batch max.
-    // Override if a subclass can do better.
+    // default padding
     virtual BatchedTokenizedInput TokenizeBatch(const std::vector<RewardRequest>& requests) const;
 };
 
@@ -25,8 +24,7 @@ public:
     virtual std::string Name() const = 0;
     virtual float Score(const TokenizedInput& input) = 0;
 
-    // Default: loops Score() per row. OnnxRewardBackend overrides this with
-    // a real batched forward pass.
+    // default loop
     virtual std::vector<float> ScoreBatch(const BatchedTokenizedInput& batch);
 };
 

@@ -31,7 +31,7 @@ CPU, DeBERTa, 60 rows, 1 trial:
 
 | concurrency | p50 (ms) | throughput (rows/s) |
 |---|---|---|
-| 1 | 442.6 | -- (n/a, sequential path) |
+| 1 | 442.6 | n/a (sequential path) |
 | 2 | 782.4 | 1.12 |
 | 4 | 1741.8 | 1.18 |
 | 8 | 3343.9 | 1.15 |
@@ -40,7 +40,7 @@ GPU (CUDA EP), DeBERTa, 60 rows, 1 trial:
 
 | concurrency | p50 (ms) | throughput (rows/s) |
 |---|---|---|
-| 1 | 42.0 | -- (n/a, sequential path) |
+| 1 | 42.0 | n/a (sequential path) |
 | 2 | 102.3 | 18.9 |
 | 4 | 163.9 | 20.8 |
 | 8 | 337.1 | 19.8 |
@@ -115,48 +115,111 @@ the throughput number. Correctness re-checked: shared vs multi-instance rewards 
 bit-identical on both models on GPU (max abs diff 0.0, 60 rows). Which session
 computes the forward pass doesn't change the result.
 
-Throughput (rows/sec), shared vs multi-instance, both models, CPU and GPU:
+The numbers above were single-run when this section was first written. They have
+since been rerun with the same repeated-launch methodology as the rest of the paper
+(5 independent process launches per config, mean with 95% CI, see
+`docs/statistical_rigor.md`), using `scripts/run/repeated_followup_trials.py
+--category concurrency`.
 
-| concurrency | CPU shared (DeBERTa) | CPU multi-instance (DeBERTa) | CPU shared (Electra) | CPU multi-instance (Electra) |
-|---|---|---|---|---|
-| 2 | 1.39 | 1.43 | 2.52 | 2.65 |
-| 4 | 1.56 | 0.95 | 2.88 | 1.59 |
-| 8 | 1.49 | 0.63 | 3.04 | 1.02 |
+p50 latency (ms), mean [95% CI], n=5, shared vs multi-instance, CPU:
 
-| concurrency | GPU shared (DeBERTa) | GPU multi-instance (DeBERTa) | GPU shared (Electra) | GPU multi-instance (Electra) |
+| concurrency | shared DeBERTa | multi-instance DeBERTa | shared Electra | multi-instance Electra |
 |---|---|---|---|---|
-| 2 | 19.47 | 1.26 | 40.63 | 3.53 |
-| 4 | 22.15 | 0.82 | 40.27 | 1.40 |
-| 8 | 22.90 | **crashed (OOM)** | 42.49 | **crashed (OOM)** |
+| 2 | 646.2 [568.9, 723.4] | 676.7 [624.1, 729.3] | 394.5 [376.4, 412.6] | 352.9 [342.6, 363.1] |
+| 4 | 1336.9 [1302.9, 1370.9] | 2459.3 [2370.7, 2548.0] | 760.8 [733.2, 788.5] | 1800.7 [1675.7, 1925.6] |
+| 8 | 2632.7 [2588.9, 2676.5] | 5801.4 [5166.8, 6435.9] | 1716.6 [1648.7, 1784.5] | 3948.7 [3809.5, 4087.9] |
+
+Throughput (rows/sec), mean, n=5, CPU:
+
+| concurrency | shared DeBERTa | multi-instance DeBERTa | shared Electra | multi-instance Electra |
+|---|---|---|---|---|
+| 2 | 1.49 | 1.35 | 2.84 | 3.09 |
+| 4 | 1.53 | 0.90 | 3.33 | 1.44 |
+| 8 | 1.65 | 0.66 | 3.05 | 1.25 |
+
+p50 latency (ms), mean [95% CI], n=5, shared vs multi-instance, GPU:
+
+| concurrency | shared DeBERTa | multi-instance DeBERTa | shared Electra | multi-instance Electra |
+|---|---|---|---|---|
+| 2 | 84.0 [79.0, 88.9] | 1522.2 [1399.9, 1644.6] | 45.1 [39.9, 50.2] | 44.7 [40.1, 49.3] |
+| 4 | 153.9 [149.6, 158.2] | 4339.9 [4123.7, 4556.1] | 103.8 [94.7, 112.9] | 2418.6 [2374.6, 2462.7] |
+| 8 | 276.8 [272.5, 281.1] | out of memory, 0/5 runs completed | 188.0 [175.4, 200.6] | out of memory, 0/5 runs completed |
+
+Throughput (rows/sec), mean, n=5, GPU:
+
+| concurrency | shared DeBERTa | multi-instance DeBERTa | shared Electra | multi-instance Electra |
+|---|---|---|---|---|
+| 2 | 22.42 | 1.18 | 40.60 | 37.39 |
+| 4 | 24.16 | 0.84 | 35.19 | 1.68 |
+| 8 | 24.07 | out of memory, 0/5 runs completed | 41.70 | out of memory, 0/5 runs completed |
 
 **Multiple independent instances is not a free win on this hardware. It's actively
 worse, and at concurrency=8 it's not viable at all.** Two distinct failure modes:
 
-- **GPU: memory-bound, and it broke.** At concurrency=8, both models crashed during
-  session initialization: `onnxruntime::BFCArena::AllocateRawInternal Failed to
-  allocate memory for requested buffer`. Eight independent ONNX Runtime CUDA
-  sessions, each with its own memory arena for a large transformer, exceeded this
-  GPU's 6144 MiB VRAM (`configs/hardware/reference_machine.yaml`). At concurrency=2
-  and 4, where it didn't crash, multi-instance throughput is *worse* than shared,
-  15-27x worse at concurrency=2, since each session pays CUDA context/stream setup
-  and now contends for the same GPU compute with no coordination, versus one session
+- **GPU: memory-bound, and it broke.** At concurrency=8, both models fail every one
+  of the 5 launches during session initialization, with the same error each time:
+  `onnxruntime::BFCArena::AllocateRawInternal Failed to allocate memory for requested
+  buffer`. Eight independent ONNX Runtime CUDA sessions, each with its own memory
+  arena for a large transformer, exceed this GPU's 6144 MiB VRAM (
+  `configs/hardware/reference_machine.yaml`). At concurrency=2 and 4, where it
+  doesn't crash, multi-instance throughput is *worse* than shared: about 19x worse
+  at concurrency=2 for DeBERTa, and a similar collapse for Electra once it hits
+  concurrency=4, since each session pays its own CUDA context/stream setup and then
+  contends for the same GPU compute with no coordination, versus one session
   serializing requests efficiently on its single stream.
 - **CPU: thread-oversubscription-bound.** No crash, but multi-instance throughput
-  degrades as concurrency grows (roughly on par with shared at c=2, then 40-60% of
-  shared's throughput at c=4, and 30-40% at c=8). Each independent session likely
-  spins up its own intra-op thread pool sized for the available core count, so N
-  sessions means N thread pools competing for the same physical cores, oversubscribing
-  them rather than adding parallelism.
+  degrades as concurrency grows (roughly on par with shared at concurrency=2, then
+  down to 55-65% of shared's throughput at concurrency=4, and 40-75% at
+  concurrency=8, model-dependent). Each independent session spins up its own
+  intra-op thread pool sized for the available core count, so N sessions means N
+  thread pools competing for the same physical cores, oversubscribing them rather
+  than adding parallelism.
+
+A follow-up check narrowed down exactly where the GPU ceiling sits. The sweep above
+only tests concurrency levels 2, 4, and 8, so it never lands directly on the boundary.
+Running DeBERTa multi-instance by hand at concurrency 5, 6, and 7 (single runs, not
+part of the CI sweep, so treat this as a quick check rather than a rigorous result)
+shows the same `BFCArena` allocation failure at all three levels. So the real ceiling
+for this model on this 6 GiB card is somewhere around 4 to 5 concurrent independent
+sessions, not "only at 8." The earlier text in this section implied 8 was the specific
+threshold; that was simply the only high concurrency level the sweep happened to
+test, not evidence that lower levels were safe.
+
+The crash itself used to take the whole process down with an unhandled exception
+(`terminate called after throwing an instance of 'Ort::Exception'`, exiting with a
+raw Windows abort code that gave no hint of what actually happened). `cpp/benchmarks/
+benchmark_main.cpp` now catches that exception around the multi-instance construction
+loop and exits with a plain code 3 and a message saying how many instances it managed
+to build before running out of memory. This does not make concurrency=8 multi-instance
+work. It is still a genuine hardware limit and it still fails every time. It just
+fails in a way that is easy to tell apart from an actual bug, and the sweep script
+already treats it as an expected failure (`allow_failures=True` for this specific
+config) rather than aborting the whole run.
 
 This directly contradicts the earlier guess (stated as a plausible follow-up in the
 original version of this doc) that multiple instances would be "the more realistic
 path to real throughput scaling." On this single-machine, single-GPU reference setup,
 neither shared nor multi-instance concurrency delivers throughput scaling. The former
-because ONNX Runtime serializes on one session/stream, the latter because independent
-sessions either run out of memory or fight each other for the same compute. Real
-throughput scaling on this hardware still comes from length-aware *batching*
-(`docs/batching_experiment.md`), not from any flavor of request concurrency. Raw
-data: `experiments/raw/concurrency_cpu/`, `experiments/raw/concurrency_gpu/`.
+because ONNX Runtime serializes on one session or stream, the latter because
+independent sessions either run out of memory or fight each other for the same
+compute. Real throughput scaling on this hardware still comes from length-aware
+*batching* (`docs/batching_experiment.md`), not from any flavor of request
+concurrency. Raw data: `experiments/raw/concurrency_cpu/`,
+`experiments/raw/concurrency_gpu/`, summarized CI numbers in
+`experiments/tables/repeated_concurrency_summary.json`.
+
+## Limitations
+
+- The exact GPU VRAM ceiling (somewhere between 4 and 5 independent sessions for
+  DeBERTa on this 6 GiB card) was found with quick single-run checks at concurrency
+  5, 6, and 7, not the full 5-launch CI methodology used everywhere else in this
+  study. The direction of the finding (a real, low ceiling, not just a concurrency=8
+  problem) is solid, but the precise boundary could shift a little with GPU driver
+  state, memory fragmentation from whatever else is running, or a different card.
+- This was only tested on one machine with one 6 GiB GPU. A card with more VRAM would
+  push the ceiling higher, and the CPU thread-oversubscription result is tied to this
+  machine's core count. Neither result should be read as a fixed number that applies
+  to all hardware.
 
 ## Future work
 
@@ -165,6 +228,14 @@ data: `experiments/raw/concurrency_cpu/`, `experiments/raw/concurrency_gpu/`.
   more cleanly (no shared address space) but wouldn't change the GPU VRAM or CPU core
   contention findings above, since those are hardware limits, not a threading
   artifact.
-- All concurrency numbers (shared and multi-instance) are single-run (1 trial),
-  unlike the primary latency comparison's 3-5 independent launches with confidence
-  intervals (`docs/statistical_rigor.md`). Treat these as directional, not CI-backed.
+- The shared and multi-instance concurrency numbers at levels 2, 4, and 8 are now
+  backed by 5 independent launches with confidence intervals, same as the rest of the
+  study. The concurrency 5, 6, and 7 checks used to locate the GPU ceiling are still
+  single-run and should stay that way only for a quick sanity check, not for anything
+  reported as a headline number.
+- Reducing the per-session GPU memory footprint (a quantized or smaller model, or
+  sharing ONNX Runtime's memory arena across sessions instead of giving each one its
+  own) could let more independent instances fit before hitting this ceiling. That
+  would be a different experiment from the one here, since it changes what is being
+  measured, and any accuracy tradeoff from quantization would need its own parity
+  check before the numbers could be trusted.

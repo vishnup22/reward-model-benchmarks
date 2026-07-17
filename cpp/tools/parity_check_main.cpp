@@ -1,5 +1,4 @@
-// Checks OnnxRewardBackend reproduces the HF reference reward on the same
-// tokenized inputs (CSV from validate_deberta_v3_parity.py --tokens-csv).
+// parity check
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

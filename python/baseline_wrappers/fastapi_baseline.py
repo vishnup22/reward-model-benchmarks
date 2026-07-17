@@ -45,10 +45,7 @@ def _build_app(engine: RewardEngine) -> FastAPI:
 
 @dataclass
 class FastAPIBaseline:
-    """Real FastAPI server wrapping the Hugging Face reference reward model,
-    scored over live HTTP on localhost so latency includes real request/response
-    serialization and transport overhead -- not a synthetic latency formula.
-    """
+    """real server"""
 
     model_name: str = "OpenAssistant/reward-model-deberta-v3-large-v2"
     host: str = "127.0.0.1"
@@ -114,8 +111,7 @@ class FastAPIBaseline:
             )
             http_response.raise_for_status()
             payload = http_response.json()
-        # everyone in the batch waits for the whole HTTP round-trip, same
-        # convention as the other backends' score_batch (see rlhfast/engine.py).
+        # shared latency
         return [
             RewardResult(
                 reward=reward,

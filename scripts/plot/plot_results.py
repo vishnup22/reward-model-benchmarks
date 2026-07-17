@@ -1,6 +1,4 @@
-"""Builds the figures and tables in experiments/ from the raw benchmark data.
-Colors are fixed per system across every figure (Okabe-Ito palette).
-"""
+"""builds figures"""
 
 from __future__ import annotations
 
@@ -19,14 +17,14 @@ RAW = ROOT / "experiments" / "raw"
 FIGURES = ROOT / "experiments" / "figures"
 TABLES = ROOT / "experiments" / "tables"
 
-# Okabe-Ito colorblind-safe palette, fixed per system across every figure.
+# color palette
 COLOR = {
     "cpp_engine": "#0072B2",  # blue
     "hf_reference": "#E69F00",  # orange
     "fastapi": "#009E73",  # bluish green
     "torch_compile": "#D55E00",  # vermillion
-    "naive": "#D55E00",  # vermillion (worse)
-    "bucketed": "#009E73",  # bluish green (better)
+    "naive": "#D55E00",  # vermillion
+    "bucketed": "#009E73",  # bluish green
     "native_cpp": "#0072B2",  # blue
     "python": "#E69F00",  # orange
 }

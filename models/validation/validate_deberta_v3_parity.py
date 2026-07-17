@@ -20,12 +20,7 @@ MODEL_NAME = "OpenAssistant/reward-model-deberta-v3-large-v2"
 
 
 def emit_tokens_csv(dataset_path: Path, reference_scores: list, output_path: Path, model_name: str = MODEL_NAME) -> None:
-    """Dump real-tokenizer input_ids/attention_mask alongside the HF reference
-    reward for each request, so non-Python backends (e.g. the C++ engine) can
-    be scored on identical, real vocabulary inputs -- decoupling "does the
-    inference session compute the right thing" from "does this backend's own
-    tokenizer match the model's vocabulary".
-    """
+    """dump tokens"""
     requests = load_requests(dataset_path)
     tokenizer = HuggingFacePairTokenizer(model_name, local_files_only=True)
     output_path.parent.mkdir(parents=True, exist_ok=True)

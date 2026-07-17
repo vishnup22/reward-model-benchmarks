@@ -26,11 +26,11 @@ struct OnnxRewardBackend::Impl {
     Ort::MemoryInfo memory_info{Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault)};
     std::string input_ids_name;
     std::string attention_mask_name;
-    // empty if the exported graph doesn't declare this input (older exports).
+    // optional input
     std::string token_type_ids_name;
     std::string output_name;
 
-    // reused across calls when enable_preallocation is on, grown but never shrunk
+    // reused buffers
     std::vector<int64_t> scratch_input_ids;
     std::vector<int64_t> scratch_attention_mask;
     std::vector<int64_t> scratch_token_type_ids;
@@ -93,9 +93,7 @@ float OnnxRewardBackend::Score(const TokenizedInput& input) {
     const int64_t* attention_mask_ptr = nullptr;
     const int64_t* token_type_ids_ptr = nullptr;
 
-    // zero_copy: use the tokenizer's int64 buffers directly, no copy.
-    // preallocation: copy into a reused scratch buffer.
-    // default: fresh vector every call. See docs/ablations_experiment.md.
+    // buffer strategy
     std::vector<int64_t> local_input_ids;
     std::vector<int64_t> local_attention_mask;
     std::vector<int64_t> local_token_type_ids;
@@ -106,7 +104,7 @@ float OnnxRewardBackend::Score(const TokenizedInput& input) {
                                  ? input.attention_mask_i64.data()
                                  : nullptr;
         if (attention_mask_ptr == nullptr) {
-            // shouldn't happen with our tokenizers, but fall back to all-ones
+            // fallback mask
             local_attention_mask.assign(input.input_ids_i64.size(), 1);
             attention_mask_ptr = local_attention_mask.data();
         }
@@ -196,7 +194,7 @@ std::vector<float> OnnxRewardBackend::ScoreBatch(const BatchedTokenizedInput& ba
         return {};
     }
 
-    // padded slots have attention_mask=0 so they don't affect the result
+    // padding ignored
     const std::array<int64_t, 2> shape{static_cast<int64_t>(batch.batch_size), static_cast<int64_t>(batch.seq_len)};
 
     Ort::Value input_ids_tensor = Ort::Value::CreateTensor<int64_t>(
@@ -211,8 +209,7 @@ std::vector<float> OnnxRewardBackend::ScoreBatch(const BatchedTokenizedInput& ba
     inputs.push_back(std::move(input_ids_tensor));
     inputs.push_back(std::move(attention_mask_tensor));
     const bool needs_token_type_ids = !impl_->token_type_ids_name.empty();
-    // populated for every tokenizer via Tokenizer::TokenizeBatch's default padding, so this
-    // is always batch_size*seq_len-sized already -- see core/engine.cpp.
+    // already padded
     std::vector<int64_t> zero_token_type_ids;
     if (needs_token_type_ids) {
         const int64_t* token_type_ids_data = batch.token_type_ids.data();

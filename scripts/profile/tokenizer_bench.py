@@ -1,6 +1,4 @@
-"""Times AutoTokenizer alone, no model inference, for comparison against
-cpp/tools/tokenizer_bench_main.cpp.
-"""
+"""tokenizer timing"""
 
 from __future__ import annotations
 

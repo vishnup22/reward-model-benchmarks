@@ -1,8 +1,4 @@
-"""Independently verify TorchCompileBaseline.score_batch() at batch>1 against
-score() at batch=1 on the same rows, the same way hf_reference and onnx_runtime's
-batching was validated (docs/batching_experiment.md) -- this system was the one
-left un-checked in that pass due to recompilation-related timeouts.
-"""
+"""batch parity"""
 
 from __future__ import annotations
 

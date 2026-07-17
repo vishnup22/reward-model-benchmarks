@@ -129,12 +129,22 @@ what breaks without it.
 - Multiple independent engine instances under concurrent load were tried (a new
   `--multi-instance` flag). The result flips the earlier guess that this would be "the
   more realistic path to throughput scaling": it turns out to be worse, not better.
-  8 independent GPU sessions exceed this machine's 6GB VRAM and crash outright; at
-  lower concurrency it doesn't crash but runs 15-27x slower than one shared session.
-  On CPU, no crash, but throughput drops to 30-60% of shared as concurrency grows (N
-  independent thread pools fighting over the same cores). See the "Rerun on Electra,
-  and with multiple independent engine instances" section of
+  At concurrency=8, both models fail every launch with a GPU out-of-memory error
+  (8 independent sessions need more VRAM than this machine's 6GB card has). A
+  follow-up check found the real ceiling is lower than that: concurrency 5, 6, and 7
+  fail the same way, so the actual limit is somewhere around 4 to 5 independent
+  sessions, not specifically 8. At the concurrency levels that do complete,
+  multi-instance is still much slower than one shared session (around 19x slower for
+  DeBERTa at concurrency=2, and Electra collapses the same way once it reaches
+  concurrency=4). On CPU, no crash, but throughput drops as concurrency grows (N
+  independent thread pools fighting over the same physical cores). The crash used to
+  abort the whole process with an unhandled exception; `benchmark_main.cpp` now
+  catches it and exits cleanly with a normal failure code instead. See the "Rerun on
+  Electra, and with multiple independent engine instances" section of
   `docs/concurrency_experiment.md`.
+- The concurrency sweep (shared and multi-instance, both models, CPU and GPU) was
+  rerun with the same 5-independent-launch, confidence-interval methodology as the
+  rest of the study, closing the "single-run" gap noted below for levels 2, 4, and 8.
 
 ### Future work
 
@@ -151,9 +161,11 @@ what breaks without it.
   process) weren't tried. This shouldn't change the GPU VRAM or CPU core contention
   findings above, since those are hardware limits, but process-level isolation is
   still untested.
-- **Concurrency numbers (shared and multi-instance) are single-run**, unlike the
-  primary latency comparison's 3-5 independent launches with confidence intervals
-  (`docs/statistical_rigor.md`). Treat them as directional, not CI-backed.
+- **The concurrency 5, 6, and 7 checks used to pin down the GPU multi-instance
+  ceiling are single-run**, done by hand to find roughly where the crash starts,
+  not part of the CI sweep. Levels 2, 4, and 8 are now CI-backed (see above); the
+  exact boundary between 4 and 5 is a quick check, not a rigorous result, and could
+  shift with GPU driver state or memory fragmentation.
 
 ### Out of scope
 

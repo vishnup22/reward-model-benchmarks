@@ -1,6 +1,4 @@
-"""Python counterpart to the C++ engine's batching sweep, same
---batch-size/--bucket-batches flags, so the baselines are comparable.
-"""
+"""python batching"""
 
 from __future__ import annotations
 

@@ -49,12 +49,7 @@ def export_encoder_reward_model(
         return_tensors="pt",
         truncation=True,
     )
-    # token_type_ids marks prompt (0) vs response (1) tokens for the pair encoding.
-    # Models with type_vocab_size=0 (e.g. DeBERTa-v3) ignore this input entirely, but
-    # BERT-style models with real segment embeddings (e.g. Electra, type_vocab_size=2)
-    # silently default every token to segment 0 if it isn't passed in -- corrupting the
-    # embedding for every response token. Always exporting it keeps both model families
-    # correct instead of relying on it being a no-op.
+    # segment ids
     if "token_type_ids" not in sample:
         sample["token_type_ids"] = torch.zeros_like(sample["input_ids"])
 
@@ -77,10 +72,7 @@ def export_encoder_reward_model(
         dynamo=False,
     )
 
-    # copy a vocab file for the C++ engine's native tokenizer: SentencePiece
-    # models (DeBERTa) expose vocab_file directly; WordPiece models (Electra
-    # etc.) don't, but tokenizer.save_pretrained() always writes a plain
-    # vocab.txt for them regardless of fast/slow tokenizer class.
+    # copy vocab
     spm_dest: Path | None = None
     wordpiece_vocab_dest: Path | None = None
     tokenizer_type = "wordpiece"

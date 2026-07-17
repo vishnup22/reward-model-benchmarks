@@ -1,8 +1,4 @@
-"""Dumps HF's real WordPiece tokenization (input_ids/attention_mask/token_type_ids)
-for every row of the dataset, so the C++ engine's WordPieceTokenizer port can be
-checked token-for-token against the real tokenizer it's meant to reproduce -- not
-just checked indirectly via final reward parity.
-"""
+"""dumps tokens"""
 
 from __future__ import annotations
 

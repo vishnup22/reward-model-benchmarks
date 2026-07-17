@@ -14,7 +14,7 @@ struct SentencePieceTokenizerConfig {
     int32_t sep_id = 2;
 };
 
-// reproduces DebertaV2Tokenizer's pair encoding: [CLS] prompt [SEP] response [SEP]
+// pair encoding
 class SentencePieceTokenizer final : public Tokenizer {
 public:
     explicit SentencePieceTokenizer(SentencePieceTokenizerConfig config);

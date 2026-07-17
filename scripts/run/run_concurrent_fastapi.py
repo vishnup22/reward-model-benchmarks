@@ -1,8 +1,4 @@
-"""Concurrent-load sweep for FastAPIBaseline: N client threads fire real HTTP
-requests at the same running uvicorn server concurrently, measuring aggregate
-throughput under concurrent load -- the same axis benchmark_main.cpp's
---concurrency flag measures for the C++ engine (docs/concurrency_experiment.md).
-"""
+"""concurrent load"""
 
 from __future__ import annotations
 

@@ -1,5 +1,4 @@
-// Benchmark driver for the C++ engine. Output format matches
-// scripts/run/run_benchmarks.py so C++ and Python results are comparable.
+// benchmark driver
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -59,7 +58,7 @@ int main(int argc, char** argv) {
     bool bucket_batches = false;
     bool zero_copy = false;
     bool preallocate = false;
-    std::string model = "deberta";  // "deberta" (SentencePiece) or "electra" (WordPiece)
+    std::string model = "deberta";  // model choice
     int concurrency = 1;
     bool multi_instance = false;
 
@@ -106,10 +105,7 @@ int main(int argc, char** argv) {
         throw std::runtime_error("--concurrency must be >= 1");
     }
     if (concurrency > 1 && (batch_size > 1 || zero_copy || preallocate)) {
-        // concurrency measures throughput under concurrent single-request load on one
-        // shared engine; batching is a separate axis (docs/batching_experiment.md), and
-        // zero_copy/preallocation reuse mutable scratch buffers that aren't safe to
-        // share across threads (see docs/concurrency_experiment.md).
+        // not thread-safe
         throw std::runtime_error("--concurrency > 1 is incompatible with --batch-size > 1, --zero-copy, --preallocate");
     }
     if (multi_instance && concurrency <= 1) {
@@ -166,8 +162,7 @@ int main(int argc, char** argv) {
         return std::make_unique<rlhfast::SentencePieceTokenizer>(
             rlhfast::SentencePieceTokenizerConfig{config.spm_model_path.value()});
     };
-    // each call builds an independent tokenizer + ONNX Runtime session -- used to give
-    // --multi-instance its own session per worker instead of sharing one.
+    // fresh session
     auto make_engine = [&]() {
         return rlhfast::RewardEngine(config, make_tokenizer(),
                                       std::make_unique<rlhfast::OnnxRewardBackend>(onnx_config));
@@ -181,8 +176,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (bucket_batches && batch_size > 1) {
-        // group similar-length requests together so one long row doesn't
-        // force padding on a whole batch of short ones
+        // length sort
         std::stable_sort(dataset.begin(), dataset.end(),
                           [](const DatasetRow& a, const DatasetRow& b) { return a.token_count < b.token_count; });
     }
@@ -195,24 +189,25 @@ int main(int argc, char** argv) {
 
     std::vector<rlhfast::RewardResult> results;
     std::vector<rlhfast::RewardRequest> matched_requests;
-    double throughput_rows_per_sec = -1.0;  // -1 = not measured (sequential/batched path)
+    double throughput_rows_per_sec = -1.0;  // not measured
 
     if (concurrency > 1) {
-        // concurrent single-request load: N worker threads each repeatedly call
-        // Score() (thread-safe here since zero_copy/preallocate are forced off above,
-        // so no shared mutable scratch buffers are touched -- see
-        // docs/concurrency_experiment.md). Default: all N threads share one engine/
-        // session. --multi-instance instead gives each thread its own engine/session,
-        // to test whether the shared-instance serialization bottleneck is a property
-        // of sharing one ONNX Runtime session or of the hardware itself.
+        // concurrent scoring
         std::vector<std::unique_ptr<rlhfast::RewardEngine>> instance_engines;
         if (multi_instance) {
             instance_engines.reserve(static_cast<std::size_t>(concurrency));
-            for (int t = 0; t < concurrency; ++t) {
-                instance_engines.push_back(std::make_unique<rlhfast::RewardEngine>(make_engine()));
-                for (int i = 0; i < warmup_steps; ++i) {
-                    instance_engines.back()->Score(requests[0]);
+            try {
+                for (int t = 0; t < concurrency; ++t) {
+                    instance_engines.push_back(std::make_unique<rlhfast::RewardEngine>(make_engine()));
+                    for (int i = 0; i < warmup_steps; ++i) {
+                        instance_engines.back()->Score(requests[0]);
+                    }
                 }
+            } catch (const std::exception& e) {
+                // oom guard
+                std::cerr << "multi-instance construction failed after " << instance_engines.size()
+                          << "/" << concurrency << " instances built: " << e.what() << '\n';
+                return 3;
             }
         } else {
             for (int i = 0; i < warmup_steps; ++i) {

@@ -48,7 +48,7 @@ class HuggingFacePairTokenizer:
         return encoded
 
     def tokenize_batch(self, requests: list[RewardRequest]) -> Mapping[str, object]:
-        # padding=True handles the batch tensor + attention_mask for us
+        # handles padding
         return self._tokenizer(
             [request.prompt for request in requests],
             [request.response for request in requests],
@@ -175,14 +175,14 @@ class RewardEngine:
         with Timer() as timer:
             features = self.tokenizer.tokenize_batch(requests)
             rewards = self.backend.score_batch(features)
-        # unpadded length per row, not the batch's padded seq_len
+        # unpadded length
         token_counts = features["attention_mask"].sum(dim=1).tolist()
         results = []
         for reward, token_count in zip(rewards, token_counts):
             results.append(
                 RewardResult(
                     reward=reward,
-                    # everyone in the batch waits for the whole batch
+                    # shared latency
                     latency_ms=timer.elapsed_ms,
                     token_count=int(token_count),
                     used_zero_copy=self.config.enable_zero_copy,

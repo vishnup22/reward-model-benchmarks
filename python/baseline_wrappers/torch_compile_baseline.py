@@ -10,11 +10,7 @@ from rlhfast.types import RewardRequest, RewardResult, Timer
 
 @dataclass
 class TorchCompileBaseline:
-    """Real torch.compile()-wrapped Hugging Face reward-model inference.
-
-    CPU-only on this reference machine (see configs/hardware/reference_machine.yaml) --
-    there is no synthetic latency/reward formula here, every score() call runs the model.
-    """
+    """real inference"""
 
     model_name: str = "OpenAssistant/reward-model-deberta-v3-large-v2"
     device: str = "cpu"
@@ -31,8 +27,7 @@ class TorchCompileBaseline:
         self._warm_up()
 
     def _warm_up(self) -> None:
-        # torch.compile traces (and re-traces on new shapes) on first call;
-        # warm up so per-request latency doesn't include compilation cost.
+        # warm up
         inputs = self._tokenizer("warmup prompt", "warmup response", return_tensors="pt")
         with torch.no_grad():
             self._model(**{key: value.to(self.device) for key, value in inputs.items()})

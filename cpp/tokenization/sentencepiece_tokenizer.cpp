@@ -43,8 +43,7 @@ TokenizedInput SentencePieceTokenizer::Tokenize(const RewardRequest& request) co
         input.input_ids.push_back(id);
     }
     input.input_ids.push_back(config_.sep_id);
-    // segment A ends at (and includes) the first [SEP]; matches
-    // DebertaV2Tokenizer/BertTokenizer's create_token_type_ids_from_sequences.
+    // segment split
     const std::size_t segment_a_len = input.input_ids.size();
     for (int id : response_ids) {
         input.input_ids.push_back(id);

@@ -1,6 +1,4 @@
-// Checks WordPieceTokenizer reproduces HF's real Electra tokenization
-// token-for-token on every row of the dataset (not just final reward parity).
-// Reference CSV comes from models/validation/dump_wordpiece_reference_tokens.py.
+// tokenizer check
 #include <fstream>
 #include <iostream>
 #include <sstream>

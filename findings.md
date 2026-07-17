@@ -72,7 +72,7 @@ Throughput (rows/sec), naive (arrival-order) vs length-bucketed batch scheduling
 
 | batch size | C++ naive | C++ bucketed | HF naive | HF bucketed | Py-ONNX naive | Py-ONNX bucketed |
 |---|---|---|---|---|---|---|
-| 1 | 3.10 | — | 1.22 | — | 2.84 | — |
+| 1 | 3.10 | n/a | 1.22 | n/a | 2.84 | n/a |
 | 2 | 0.61 | 2.89 | 0.43 | 1.86 | 0.53 | 2.19 |
 | 4 | 0.48 | 2.83 | 0.39 | 2.06 | 0.49 | 2.82 |
 | 8 | 0.40 | 2.43 | 0.38 | 1.95 | 0.43 | 2.77 |
@@ -81,7 +81,7 @@ GPU (C++ engine only tested):
 
 | batch size | naive (rows/s) | bucketed (rows/s) |
 |---|---|---|
-| 1 | 39.8 | — |
+| 1 | 39.8 | n/a |
 | 2 | 11.1 | 51.5 |
 | 4 | 10.8 | 52.1 |
 | 8 | 10.0 | 53.7 |
@@ -180,13 +180,27 @@ Three more gaps flagged in the previous round, closed:
   one. The finding is a genuine surprise compared to the earlier guess that multiple
   instances would be "the more realistic path to throughput scaling": **it's worse,
   not better**. On GPU, 8 independent sessions exceed this machine's 6144 MiB VRAM and
-  crash outright (`BFCArena::AllocateRawInternal` allocation failure); at 2-4
-  instances it doesn't crash but throughput is 15-27x worse than one shared session.
-  On CPU, no crash, but throughput degrades to 30-60% of the shared-instance number as
-  concurrency grows, consistent with N independent intra-op thread pools
-  oversubscribing the same physical cores. Real throughput scaling on this hardware
-  still comes only from length-aware batching, not any flavor of concurrency
-  (`docs/concurrency_experiment.md`).
+  fail every launch (`BFCArena::AllocateRawInternal` allocation failure); a follow-up
+  check found this ceiling is actually lower, around 4 to 5 concurrent sessions for
+  DeBERTa on this card, since concurrency 5, 6, and 7 fail the same way. At
+  concurrency levels that do complete, multi-instance throughput is still much worse
+  than one shared session (about 19x worse for DeBERTa at concurrency=2, and Electra
+  collapses the same way once it reaches concurrency=4). On CPU, no crash, but
+  throughput degrades as concurrency grows, consistent with N independent intra-op
+  thread pools oversubscribing the same physical cores. Real throughput scaling on
+  this hardware still comes only from length-aware batching, not any flavor of
+  concurrency (`docs/concurrency_experiment.md`).
+- **Multi-instance and shared concurrency numbers now have confidence intervals**:
+  the sweep above was rerun with 5 independent process launches per config, same
+  methodology as the rest of the study, for concurrency levels 2, 4, and 8. Latency
+  and throughput means with 95% CI are in `docs/concurrency_experiment.md` and
+  `experiments/tables/repeated_concurrency_summary.json`. The GPU crash used to take
+  the whole process down with an unhandled exception and no clear error message;
+  `cpp/benchmarks/benchmark_main.cpp` now catches it and reports a normal failed run
+  with a clear message instead, so the crash shows up as an expected, counted failure
+  rather than a process abort. This does not change the result: concurrency=8
+  multi-instance on GPU still fails every time, since it is a genuine VRAM limit, not
+  a bug.
 
 ## Future work
 
@@ -198,9 +212,11 @@ Three more gaps flagged in the previous round, closed:
   process) weren't tried. This shouldn't change the GPU VRAM or CPU core contention
   findings above, since those are hardware limits, but process-level isolation is
   still untested.
-- The multi-instance and shared-instance concurrency numbers are single-run (1 trial
-  each), unlike the primary latency comparison's 3-5 independent launches with
-  confidence intervals (`docs/statistical_rigor.md`). Treat them as directional.
+- The exact GPU VRAM ceiling for multi-instance concurrency (somewhere between 4 and
+  5 independent sessions for DeBERTa on this card) was found with quick single-run
+  checks at concurrency 5, 6, and 7, not the full CI methodology. Levels 2, 4, and 8
+  are now CI-backed (see above), but the precise boundary is a directional check, not
+  a rigorous result, and could shift with a different GPU or driver state.
 
 ## Out of scope
 

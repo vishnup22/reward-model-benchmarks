@@ -1,6 +1,6 @@
 #pragma once
 
-// Shared CSV loading, used by rlhfast_benchmark and rlhfast_tokenizer_bench.
+// csv loader
 
 #include <fstream>
 #include <istream>
@@ -14,12 +14,10 @@ struct DatasetRow {
     std::string prompt;
     std::string response;
     std::string source;
-    long long token_count = -1;  // from the CSV's own token_count column, if present
+    long long token_count = -1;  // from csv
 };
 
-// Parses the whole stream as one character run rather than line-by-line,
-// since quoted fields can contain embedded newlines (multi-turn conversation
-// text does) and getline-per-row would split those into bogus extra rows.
+// char scan
 inline std::vector<std::vector<std::string>> ParseCsvRows(std::istream& stream) {
     std::vector<std::vector<std::string>> rows;
     std::vector<std::string> current_row;
@@ -52,7 +50,7 @@ inline std::vector<std::vector<std::string>> ParseCsvRows(std::istream& stream) 
             continue;
         } else if (c == '\n') {
             if (!row_has_content && field.empty() && current_row.empty()) {
-                continue;  // skip blank lines between records
+                continue;  // skip blanks
             }
             current_row.push_back(field);
             rows.push_back(std::move(current_row));

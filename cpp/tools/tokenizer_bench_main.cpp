@@ -1,5 +1,4 @@
-// Times SentencePieceTokenizer::Tokenize alone, no model inference, for
-// comparison against scripts/profile/tokenizer_bench.py.
+// tokenizer timing
 #include <chrono>
 #include <fstream>
 #include <iostream>

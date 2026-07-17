@@ -10,7 +10,7 @@ namespace rlhfast {
 
 namespace {
 
-// minimal UTF-8 <-> codepoint helpers
+// utf8 helpers
 
 std::vector<uint32_t> Utf8Decode(const std::string& text) {
     std::vector<uint32_t> codepoints;
@@ -33,7 +33,7 @@ std::vector<uint32_t> Utf8Decode(const std::string& text) {
             cp = byte0 & 0x07U;
             extra = 3;
         } else {
-            // invalid leading byte; skip it as a single opaque codepoint
+            // invalid byte
             codepoints.push_back(byte0);
             ++i;
             continue;
@@ -87,13 +87,13 @@ std::string Utf8Encode(const std::vector<uint32_t>& codepoints, std::size_t star
     return out;
 }
 
-// character classification (see wordpiece_tokenizer.h for documented scope)
+// char classification
 
 bool IsWhitespace(uint32_t cp) {
     if (cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r') {
         return true;
     }
-    // common Unicode space separators beyond ASCII; not an exhaustive Zs category check.
+    // unicode spaces
     return cp == 0x00A0 || cp == 0x1680 || (cp >= 0x2000 && cp <= 0x200A) || cp == 0x2028 || cp == 0x2029 ||
            cp == 0x202F || cp == 0x205F || cp == 0x3000;
 }
@@ -106,19 +106,18 @@ bool IsControl(uint32_t cp) {
 }
 
 bool IsPunctuation(uint32_t cp) {
-    // exact ASCII punctuation ranges BERT's BasicTokenizer uses.
+    // bert punctuation
     if ((cp >= 33 && cp <= 47) || (cp >= 58 && cp <= 64) || (cp >= 91 && cp <= 96) || (cp >= 123 && cp <= 126)) {
         return true;
     }
-    // common non-ASCII punctuation seen in web-scraped chat text (smart quotes, dashes,
-    // ellipsis, bullet) -- not an exhaustive Unicode "P*" category check.
+    // chat punctuation
     switch (cp) {
         case 0x2013:  // en dash
         case 0x2014:  // em dash
-        case 0x2018:  // left single quote
-        case 0x2019:  // right single quote
-        case 0x201C:  // left double quote
-        case 0x201D:  // right double quote
+        case 0x2018:  // left single
+        case 0x2019:  // right single
+        case 0x201C:  // left double
+        case 0x201D:  // right double
         case 0x2022:  // bullet
         case 0x2026:  // ellipsis
             return true;
@@ -127,10 +126,7 @@ bool IsPunctuation(uint32_t cp) {
     }
 }
 
-// Maps a lowercase-and-accent-stripped ASCII letter for common Latin-1 Supplement /
-// Latin Extended-A accented characters. Returns 0 if cp isn't in this table (caller
-// falls back to leaving cp unchanged). Documented scope limitation, not full Unicode
-// NFD decomposition -- see wordpiece_tokenizer.h.
+// accent strip
 uint32_t StripAccentAscii(uint32_t cp) {
     switch (cp) {
         case 0x00C0: case 0x00C1: case 0x00C2: case 0x00C3: case 0x00C4: case 0x00C5:
@@ -169,8 +165,7 @@ uint32_t LowerAscii(uint32_t cp) {
 std::vector<std::string> BasicTokenize(const std::string& text, bool do_lower_case) {
     const auto raw = Utf8Decode(text);
 
-    // 1. clean: drop nulls/control chars (keep \t\n\r as whitespace), normalize
-    //    whitespace runs to single spaces.
+    // clean text
     std::vector<uint32_t> cleaned;
     cleaned.reserve(raw.size());
     for (uint32_t cp : raw) {
@@ -180,7 +175,7 @@ std::vector<std::string> BasicTokenize(const std::string& text, bool do_lower_ca
         cleaned.push_back(IsWhitespace(cp) ? static_cast<uint32_t>(' ') : cp);
     }
 
-    // 2. whitespace-split into words.
+    // split words
     std::vector<std::vector<uint32_t>> words;
     std::vector<uint32_t> current;
     for (uint32_t cp : cleaned) {
@@ -197,8 +192,7 @@ std::vector<std::string> BasicTokenize(const std::string& text, bool do_lower_ca
         words.push_back(std::move(current));
     }
 
-    // 3. per word: optionally lowercase + strip accents, then split on punctuation
-    //    (each punctuation codepoint becomes its own token).
+    // lowercase split
     std::vector<std::string> tokens;
     for (auto& word : words) {
         if (do_lower_case) {
@@ -254,7 +248,7 @@ struct WordPieceTokenizer::Impl {
         }
     }
 
-    // greedy longest-match-first WordPiece splitting of a single basic-tokenized word.
+    // greedy split
     void WordPieceSplit(const std::string& word, int32_t unk_id, std::size_t max_input_chars_per_word,
                         std::vector<int32_t>* out_ids) const {
         const auto chars = Utf8Decode(word);
@@ -318,7 +312,7 @@ TokenizedInput WordPieceTokenizer::Tokenize(const RewardRequest& request) const 
     encode_segment(request.prompt, &prompt_ids);
     encode_segment(request.response, &response_ids);
 
-    // pair encoding needs 3 special tokens: [CLS] ... [SEP] ... [SEP].
+    // special tokens
     constexpr std::size_t kNumSpecialTokens = 3;
     if (config_.max_length > 0) {
         while (prompt_ids.size() + response_ids.size() + kNumSpecialTokens > config_.max_length) {
@@ -327,7 +321,7 @@ TokenizedInput WordPieceTokenizer::Tokenize(const RewardRequest& request) const 
             } else if (!response_ids.empty()) {
                 response_ids.pop_back();
             } else {
-                break;  // both empty, nothing left to trim
+                break;  // both empty
             }
         }
     }

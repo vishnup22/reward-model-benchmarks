@@ -20,7 +20,7 @@ BatchedTokenizedInput Tokenizer::TokenizeBatch(const std::vector<RewardRequest>&
     batch.seq_len = max_len;
     batch.input_ids.assign(batch.batch_size * batch.seq_len, static_cast<int64_t>(PadId()));
     batch.attention_mask.assign(batch.batch_size * batch.seq_len, 0);
-    // padded slots stay segment 0 -- irrelevant since attention_mask=0 masks them out.
+    // padding ignored
     batch.token_type_ids.assign(batch.batch_size * batch.seq_len, 0);
     batch.real_lengths.resize(batch.batch_size);
 
@@ -96,7 +96,7 @@ std::vector<RewardResult> RewardEngine::ScoreBatch(const std::vector<RewardReque
     for (std::size_t b = 0; b < requests.size(); ++b) {
         RewardResult result;
         result.reward = rewards[b];
-        // everyone in the batch waits for the whole batch, not a fraction of it
+        // shared latency
         result.latency_us = batch_latency;
         result.token_count = batch.real_lengths[b];
         result.used_zero_copy = config_.enable_zero_copy;
