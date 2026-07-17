@@ -27,10 +27,12 @@ COLOR = {
     "bucketed": "#009E73",  # bluish green
     "native_cpp": "#0072B2",  # blue
     "python": "#E69F00",  # orange
+    "shared": "#0072B2",  # blue
+    "multiinstance": "#D55E00",  # vermillion
 }
 
 LABEL = {
-    "cpp_engine": "RLHFast C++ engine",
+    "cpp_engine": "Native C++ Engine",
     "hf_reference": "HF eager (PyTorch)",
     "fastapi": "FastAPI",
     "torch_compile": "torch.compile",
@@ -149,6 +151,46 @@ def fig3_tokenizer_comparison() -> None:
     plt.close(fig)
 
 
+def fig4_concurrency() -> None:
+    summary = load_json(TABLES / "repeated_concurrency_summary.json")
+    concurrencies = [2, 4, 8]
+
+    fig, axes = plt.subplots(1, 2, figsize=(9, 4.2))
+    for ax, device, prefix in zip(axes, ["CPU", "GPU"], ["cpu::rlhfast_cpp_engine_cpu", "cuda::rlhfast_cpp_engine_cuda"]):
+        for mode in ["shared", "multiinstance"]:
+            xs, ys = [], []
+            oom_x = None
+            for c in concurrencies:
+                key = f"{prefix}_concurrency{c}_{mode}"
+                entry = summary.get(key, {})
+                if entry.get("n_runs", 0) > 0:
+                    xs.append(c)
+                    ys.append(entry["throughput_rows_per_sec"]["mean"])
+                elif entry.get("n_failures", 0) > 0:
+                    oom_x = c
+            label = "shared instance" if mode == "shared" else "multi-instance"
+            ax.plot(xs, ys, "o-", color=COLOR[mode], label=label, linewidth=2)
+            if oom_x is not None:
+                ax.scatter([oom_x], [0], marker="x", s=80, color=COLOR[mode])
+                ax.annotate("OOM", (oom_x, 0), textcoords="offset points", xytext=(0, 8),
+                            ha="center", fontsize=8, color=COLOR[mode])
+
+        ax.set_xscale("log", base=2)
+        ax.set_xticks(concurrencies)
+        ax.set_xticklabels(concurrencies)
+        ax.set_xlabel("concurrency")
+        ax.set_ylabel("throughput (rows/sec)")
+        ax.set_title(f"{device}", fontsize=9)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.legend(fontsize=8, frameon=False)
+
+    fig.suptitle("Concurrency: shared instance vs. independent instances (DeBERTa)", fontsize=11)
+    fig.tight_layout()
+    fig.savefig(FIGURES / "concurrency_throughput.png", dpi=180)
+    plt.close(fig)
+
+
 def table_main_results() -> None:
     summary = load_json(TABLES / "repeated_trials_summary.json")
     rows = []
@@ -232,6 +274,7 @@ def main() -> None:
     fig1_main_latency()
     fig2_batching_throughput()
     fig3_tokenizer_comparison()
+    fig4_concurrency()
     table_main_results()
     table_batching_results()
     table_ablation_results()
