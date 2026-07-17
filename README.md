@@ -13,9 +13,7 @@ native C++ engine, the Hugging Face reference implementation, ONNX Runtime (Pyth
 C++), and standard Python serving stacks (FastAPI, `torch.compile`)? And which
 specific engineering choices actually explain the difference?
 
-It's a benchmark and systems study, not a novel-algorithm paper. See
-[`experiments/SCOPE.md`](experiments/SCOPE.md) for the full scope and what is
-deliberately excluded.
+It's a benchmark and systems study, not a novel-algorithm paper.
 
 ## Key findings
 
