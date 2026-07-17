@@ -181,4 +181,6 @@ what breaks without it.
 
 ## License
 
-See individual model cards on Hugging Face for model licensing.
+Code in this repository is MIT licensed, see [`LICENSE`](LICENSE). Model weights are
+not covered by this license; see individual model cards on Hugging Face for model
+licensing.
